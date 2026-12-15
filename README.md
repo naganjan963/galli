@@ -87,3 +87,7 @@ Other cities work the same way. Each area is about 1.2 km square.
 - The 3D buildings are generic boxes. Real landmarks would need modelling.
 - OpenStreetMap lists few cafés out east (Marathahalli has one true café), so bakeries and chai shops count too. Letting people add a missing café would fix that.
 - Traffic follows single roads; it doesn't turn at junctions.
+
+## Deploying
+
+The live site is https://galli-blr.netlify.app. Netlify publishes `public/` from this repository's `main` branch: push to `main` and it goes live in under a minute. Nothing needs building.
