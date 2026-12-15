@@ -76,6 +76,7 @@ Other cities work the same way. Each area is about 1.2 km square.
 
 ## Credits and licences
 
+- galli's own code: MIT licence (see `LICENSE`). Reuse it freely; keep the copyright notice.
 - Map data © OpenStreetMap contributors, ODbL. Keep the on-screen credit.
 - Avatars and animations: Microsoft Rocketbox, MIT licence © Microsoft. Keep the credit.
 - Road, paver and plaster textures and the sky: Poly Haven (polyhaven.com), CC0. No credit required.
