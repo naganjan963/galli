@@ -175,6 +175,89 @@ function walls(pts, y0, y1, paint) {
 }
 const paintOf = seed => new THREE.Color(PAINT[Math.floor(hash(seed) * PAINT.length)]);
 
+/* ---- what sits on and against a Bengaluru building: parapets, the stair room on the roof, solar water heaters, AC units ---- */
+/** Outward normal of each edge of a footprint (whichever way it is wound). */
+function edgesOut(pts) {
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % pts.length];
+    if (ax === bx && az === bz) continue;
+    const L = Math.hypot(bx - ax, bz - az); if (L < 0.3) continue;
+    let nx = (bz - az) / L, nz = -(bx - ax) / L;
+    if (pip(pts, (ax + bx) / 2 + nx * 0.2, (az + bz) / 2 + nz * 0.2)) { nx = -nx; nz = -nz; }
+    out.push({ ax, az, bx, bz, L, ux: (bx - ax) / L, uz: (bz - az) / L, nx, nz });
+  }
+  return out;
+}
+/** Vertical and flat quads with metre UVs and one paint colour, as a non-indexed geometry. */
+function quadsGeo(quads, paint) {
+  const pos = [], uv = [], col = [];
+  for (const q of quads) { // q: four corners [x,y,z], in order round the quad, and their uvs
+    const [a, b, c, d] = q.p, [ta, tb, tc, td] = q.uv;
+    pos.push(...a, ...b, ...c, ...a, ...c, ...d); uv.push(...ta, ...tb, ...tc, ...ta, ...tc, ...td);
+    for (let k = 0; k < 6; k++) col.push(paint.r, paint.g, paint.b);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals(); return g;
+}
+/** A low wall round the edge of a flat roof, as on nearly every building here: outer face, inner face, coping. */
+function parapet(pts, y, ht, paint) {
+  const t = 0.14, quads = [];
+  for (const e of edgesOut(pts)) {
+    // run each piece a little past the corner so neighbours overlap instead of leaving a slit
+    const ax = e.ax - e.ux * t, az = e.az - e.uz * t, bx = e.bx + e.ux * t, bz = e.bz + e.uz * t, L = e.L + 2 * t;
+    const ix = -e.nx * t, iz = -e.nz * t, o = 0.02; // sits a hair proud of the wall below
+    const A = [ax + e.nx * o, y, az + e.nz * o], B = [bx + e.nx * o, y, bz + e.nz * o], B1 = [bx + e.nx * o, y + ht, bz + e.nz * o], A1 = [ax + e.nx * o, y + ht, az + e.nz * o];
+    const a = [ax + ix, y, az + iz], b = [bx + ix, y, bz + iz], b1 = [bx + ix, y + ht, bz + iz], a1 = [ax + ix, y + ht, az + iz];
+    quads.push({ p: [A, B, B1, A1], uv: [[0, y], [L, y], [L, y + ht], [0, y + ht]] });   // outside
+    quads.push({ p: [b, a, a1, b1], uv: [[L, y], [0, y], [0, y + ht], [L, y + ht]] });   // inside, facing the roof
+    quads.push({ p: [A1, B1, b1, a1], uv: [[0, 0], [L, 0], [L, t], [0, t]] });           // coping
+  }
+  return quadsGeo(quads, paint);
+}
+/** A box from its footprint centre, size and heading (for the stair room on the roof). */
+function boxQuads(cx, y, cz, w, d, h, a, paint) {
+  const ux = Math.cos(a), uz = -Math.sin(a), corners = [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([p, q]) => [cx + ux * p - uz * q, cz + uz * p + ux * q]);
+  const quads = [];
+  for (let i = 0; i < 4; i++) {
+    const [ax, az] = corners[i], [bx, bz] = corners[(i + 1) % 4], L = Math.hypot(bx - ax, bz - az);
+    quads.push({ p: [[bx, y, bz], [ax, y, az], [ax, y + h, az], [bx, y + h, bz]], uv: [[L, y], [0, y], [0, y + h], [L, y + h]] });
+  }
+  quads.push({ p: [[corners[0][0], y + h, corners[0][1]], [corners[3][0], y + h, corners[3][1]], [corners[2][0], y + h, corners[2][1]], [corners[1][0], y + h, corners[1][1]]], uv: [[0, 0], [0, d], [w, d], [w, 0]] });
+  return quadsGeo(quads, paint);
+}
+/** Paint each part of a little model its own colour, so a whole instanced thing needs one material. */
+function painted(parts) {
+  return mergeGeometries(parts.map(([g, c]) => {
+    g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv');
+    const col = new THREE.Color(c), a = new Float32Array(g.attributes.position.count * 3);
+    for (let i = 0; i < a.length; i += 3) { a[i] = col.r; a[i + 1] = col.g; a[i + 2] = col.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g;
+  }));
+}
+// an AC outdoor unit on a bracket: white box, dark round fan grille on the front (+z)
+const AC_GEO = painted([
+  [new THREE.BoxGeometry(0.82, 0.56, 0.3).translate(0, 0, 0.17), '#e6e4df'],
+  [new THREE.CylinderGeometry(0.2, 0.2, 0.02, 16).rotateX(Math.PI / 2).translate(-0.12, 0, 0.33), '#3a3b3d'],
+  [new THREE.BoxGeometry(0.04, 0.04, 0.36).translate(-0.33, -0.3, 0.18), '#4b4d50'],
+  [new THREE.BoxGeometry(0.04, 0.04, 0.36).translate(0.33, -0.3, 0.18), '#4b4d50']
+]);
+// a solar water heater: tilted dark-blue panels on a steel frame, a white tank along the top (heads +z)
+const SOLAR_GEO = painted([
+  [new THREE.BoxGeometry(2.0, 0.06, 1.8).rotateX(0.45).translate(0, 0.75, 0), '#22324a'],
+  [new THREE.CylinderGeometry(0.26, 0.26, 2.1, 12).rotateZ(Math.PI / 2).translate(0, 1.35, -0.85), '#dcdcd8'],
+  [new THREE.BoxGeometry(0.05, 1.3, 0.05).translate(-0.95, 0.65, -0.85), '#8e9399'],
+  [new THREE.BoxGeometry(0.05, 1.3, 0.05).translate(0.95, 0.65, -0.85), '#8e9399'],
+  [new THREE.BoxGeometry(0.05, 0.4, 0.05).translate(-0.95, 0.2, 0.8), '#8e9399'],
+  [new THREE.BoxGeometry(0.05, 0.4, 0.05).translate(0.95, 0.2, 0.8), '#8e9399']
+]);
+// a dish antenna on a short stand
+const DISH_GEO = painted([
+  [new THREE.SphereGeometry(0.38, 14, 8, 0, Math.PI * 2, 0, 0.9).rotateX(-1.2).translate(0, 1.0, 0), '#ecebe7'],
+  [new THREE.CylinderGeometry(0.03, 0.03, 1.0, 6).translate(0, 0.5, 0), '#5d6064']
+]);
+
 function buildWorld() {
   const grp = new THREE.Group();
   bGrid = new Map(); rGrid = new Map();
@@ -206,6 +289,7 @@ function buildWorld() {
   // buildings: painted plaster with sunshades and grilles, shops at street level on busy roads,
   // glass on the tall tech-park blocks, a flat roof with a black water tank on most
   const byStyle = { house: [], balcony: [], shop: [], office: [] }, roofs = [], tanks = [];
+  const plain = [], acs = [], solars = [], dishes = [];
   function addBuilding(b, seed) {
     const paint = paintOf(seed), h = b.h, s = hash(seed * 1.7);
     const cx = (b.box[0] + b.box[2]) / 2, cz = (b.box[1] + b.box[3]) / 2;
@@ -219,6 +303,34 @@ function buildWorld() {
     if (h > STOREY + 0.5) { const g = walls(b.p, STOREY, h, paint); if (g) byStyle[upper].push(g); }
     const r = flatShape(b.p, h + 0.03); planarUV(r, 1); roofs.push(r);
     const area = (b.box[2] - b.box[0]) * (b.box[3] - b.box[1]);
+    // the parapet round the roof (glass towers get a slim one), and on most houses the stair room that opens onto the roof
+    try { plain.push(parapet(b.p, h, tall ? 0.6 : 0.95, paint)); } catch {}
+    if (!tall && area > 70 && hash(seed * 13.7) < 0.55) {
+      const w = 2.6, d = 3.1, a = Math.atan2(-(b.p[1][1] - b.p[0][1]), b.p[1][0] - b.p[0][0]);
+      const sx = cx + (hash(seed * 17) - 0.5) * (b.box[2] - b.box[0]) * 0.35, sz = cz + (hash(seed * 19) - 0.5) * (b.box[3] - b.box[1]) * 0.35;
+      const ux = Math.cos(a), uz = -Math.sin(a);
+      if ([[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([p, q]) => pip(b.p, sx + ux * p * (w / 2 + 0.3) - uz * q * (d / 2 + 0.3), sz + uz * p * (w / 2 + 0.3) + ux * q * (d / 2 + 0.3))))
+        plain.push(boxQuads(sx, h, sz, w, d, 2.5, a, paint));
+    }
+    if (!tall && area > 60) {
+      const k = hash(seed * 23.3);
+      const spot = f => { const x = cx + (hash(seed * f) - 0.5) * (b.box[2] - b.box[0]) * 0.6, z = cz + (hash(seed * f * 1.3) - 0.5) * (b.box[3] - b.box[1]) * 0.6; return pip(b.p, x, z) ? [x, z] : null; };
+      if (k < 0.35) { const q = spot(29); if (q) solars.push([q[0], h, q[1], Math.PI]); } // panels face south
+      if (hash(seed * 31.1) < 0.3) { const q = spot(37); if (q) dishes.push([q[0], h + 0.95, q[1], hash(seed * 41) * 6]); }
+    }
+    // AC units on the upper floors, on the wall between two windows (where every bay's pier is)
+    if (upper !== 'office' && h > STOREY * 1.5) for (const e of edgesOut(b.p)) {
+      if (e.L < 4) continue;
+      const u0 = e.ax * -e.nz + e.az * e.nx, du = e.ux * -e.nz + e.uz * e.nx; // the facade's u along this edge (see walls())
+      for (let t = 0.8; t < e.L - 0.8; t += 0.25) {
+        const u = u0 + du * t; if (Math.abs(((u % 3.2) + 3.2) % 3.2) > 0.13) continue; // a pier, between windows
+        for (let f = 1; (f + 1) * STOREY <= h + 0.1; f++) {
+          if (hash(seed * 3 + t * 7.7 + f * 13.1) > 0.14) continue;
+          acs.push([e.ax + e.ux * t + e.nx * 0.02, f * STOREY + 1.0, e.az + e.uz * t + e.nz * 0.02, Math.atan2(e.nx, e.nz)]);
+        }
+        t += 2.6;
+      }
+    }
     if (!tall && area > 50 && hash(seed * 3.1) < 0.7) {
       const tx = cx + (hash(seed * 5) - 0.5) * (b.box[2] - b.box[0]) * 0.4, tz = cz + (hash(seed * 7) - 0.5) * (b.box[3] - b.box[1]) * 0.4;
       if (pip(b.p, tx, tz)) tanks.push([tx, h, tz, hash(seed * 11)]);
@@ -267,6 +379,17 @@ function buildWorld() {
     const m = new THREE.Mesh(mergeGeometries(list.slice(i, i + 600)), FACADE[style]);
     m.castShadow = m.receiveShadow = true; grp.add(m);
   }
+  const plainM = surface('painted_plaster_wall', 2.5, { normalScale: 0.6 }); plainM.vertexColors = true;
+  plainM.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = mix( vec3( 0.86 ), diffuseColor.rgb, 0.55 ) * 1.05;'); };
+  for (let i = 0; i < plain.length; i += 800) { const m = new THREE.Mesh(mergeGeometries(plain.slice(i, i + 800)), plainM); m.castShadow = m.receiveShadow = true; grp.add(m); }
+  const things = (geo, list, scale = 1) => {
+    if (!list.length) return;
+    const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 }), list.length), o = new THREE.Object3D();
+    list.forEach(([x, y, z, a], i) => { o.position.set(x, y, z); o.rotation.set(0, a, 0); o.scale.setScalar(scale); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
+    im.castShadow = true; grp.add(im);
+  };
+  things(AC_GEO, acs); things(SOLAR_GEO, solars); things(DISH_GEO, dishes);
+  console.info(`[galli] buildings: ${plain.length} parapets and stair rooms, ${acs.length} AC units, ${solars.length} solar heaters, ${dishes.length} dishes`);
   for (let i = 0; i < roofs.length; i += 800) { const m = new THREE.Mesh(mergeGeometries(roofs.slice(i, i + 800)), FACADE.roof); m.receiveShadow = true; m.castShadow = true; grp.add(m); }
   if (tanks.length) { // the black plastic water tank on nearly every Bengaluru roof
     const tank = new THREE.InstancedMesh(mergeGeometries([new THREE.CylinderGeometry(0.62, 0.66, 1.15, 16).translate(0, 0.58, 0), new THREE.CylinderGeometry(0.3, 0.62, 0.22, 16).translate(0, 1.26, 0)]),

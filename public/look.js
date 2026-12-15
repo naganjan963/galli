@@ -93,6 +93,11 @@ function windowBay(g, r, { w = 1.6, h = 1.35, sill = 0.95, grille = true, chajja
   }
 }
 
+const WEATHER_GLSL = `
+float h21( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float vnoise( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( h21( i ), h21( i + vec2( 1, 0 ) ), f.x ), mix( h21( i + vec2( 0, 1 ) ), h21( i + vec2( 1, 1 ) ), f.x ), f.y ); }
+`;
 export function facadeMaterials() {
   const plaster = new Image(); plaster.src = 'tex/painted_plaster_wall_diff.jpg';
   const plasterNormal = loader.load('tex/painted_plaster_wall_nor_gl.jpg');
@@ -106,8 +111,24 @@ export function facadeMaterials() {
     m.userData.lit = { value: lit };
     m.onBeforeCompile = sh => { // paint colour only where the texture says "wall"
       sh.uniforms.uLit = m.userData.lit;
-      sh.fragmentShader = 'uniform float uLit;\n' + sh.fragmentShader.replace('#include <color_fragment>',
-        '#if defined( USE_COLOR ) && defined( USE_MAP )\n diffuseColor.rgb *= mix( vec3( 1.0 ), vColor.rgb, step( 0.95, sampledDiffuseColor.a ) );\n#endif')
+      // where the wall is in the world, for the weathering
+      sh.vertexShader = 'varying vec3 vWPos;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vWPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+      sh.fragmentShader = 'uniform float uLit;\nvarying vec3 vWPos;\n' + WEATHER_GLSL + sh.fragmentShader.replace('#include <color_fragment>',
+        `#if defined( USE_COLOR ) && defined( USE_MAP )
+  float wall = step( 0.95, sampledDiffuseColor.a );
+  diffuseColor.rgb *= mix( vec3( 1.0 ), vColor.rgb, wall );
+  // weathering: blotchy damp and sun-fade over the plaster, rain streaks down from each floor slab,
+  // splash grime near the ground, and the dark painted plinth every house stands on
+  float blot = vnoise( vWPos.xz * 0.35 + vWPos.y * 0.21 ) * 0.6 + vnoise( vWPos.xz * 1.7 + vWPos.y * 0.9 ) * 0.4;
+  float along = vWPos.x * 0.71 + vWPos.z * 0.69;
+  float col = vnoise( vec2( along * 2.3, 0.0 ) );
+  float below = fract( vWPos.y / ${STOREY.toFixed(1)} );
+  float streak = smoothstep( 0.55, 0.9, col ) * smoothstep( 0.35, 0.95, below ) * 0.22;
+  float grime = 1.0 - smoothstep( 0.0, 1.1, vWPos.y ) ;
+  float k = 1.0 - wall * ( ( blot - 0.5 ) * 0.16 + streak + grime * 0.28 );
+  diffuseColor.rgb *= k;
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.28, 0.27, 0.26 ), wall * step( vWPos.y, 0.5 ) * 0.85 );
+#endif`)
         // one window per tile: lit or not by a hash of which tile it is (and the building's paint, so neighbours differ)
         .replace('#include <emissivemap_fragment>', `#ifdef USE_EMISSIVEMAP
   vec2 cellId = floor( vEmissiveMapUv );
