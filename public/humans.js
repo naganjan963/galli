@@ -86,7 +86,12 @@ function roughnessFrom(url, head) {
   return t;
 }
 const SKIN_SHEEN = new THREE.Color('#ffb59c');
-const NORMAL_SCALE = new THREE.Vector2(1, 1); // (y flips if the maps' green channel points the other way)
+const NORMAL_SCALE = new THREE.Vector2(0.45, 0.45); // a light touch: enough for folds and features, not noisy under cel shading
+// cel shading in four soft bands, so people look painted like the rest of the city
+const TOON_RAMP = (() => {
+  const t = new THREE.DataTexture(new Uint8Array([120, 120, 120, 255, 175, 175, 175, 255, 225, 225, 225, 255, 255, 255, 255, 255]), 4, 1, THREE.RGBAFormat);
+  t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t;
+})();
 // a soft dark patch on the ground under each person, so nobody floats
 const CONTACT_MAT = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0.5, polygonOffset: true, polygonOffsetFactor: -2, map: (() => {
   const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
@@ -102,7 +107,6 @@ function loadModel(id) {
     const lights = []; obj.traverse(c => { if (c.isLight) lights.push(c); }); lights.forEach(l => l.removeFromParent());
     const body = tex(`humans/${id}/body.jpg`), head = tex(`humans/${id}/head.jpg`);
     // Rocketbox's own detail maps: surface normals (pores, wrinkles, weave, folds) and shininess
-    const bodyRough = roughnessFromSpec(`humans/${id}/body_s.jpg`, `humans/${id}/body.jpg`, false), headRough = roughnessFromSpec(`humans/${id}/head_s.jpg`, `humans/${id}/head.jpg`, true);
     const bodyN = tex(`humans/${id}/body_n.jpg`, false), headN = tex(`humans/${id}/head_n.jpg`, false);
     let o; const opac = () => (o ||= tex(`humans/${id}/opacity.png`)); // only some avatars have hair cards
     const mats = new Map();
@@ -112,9 +116,9 @@ function loadModel(id) {
       let out;
       // physically based, so people pick up the same sky light and reflections as the street
       // hair cards: soft edges (alpha to coverage blends the strands with the multisampled edge) and a little shine
-      if (/opacity|hair|lash|brow/.test(n)) out = new THREE.MeshStandardMaterial({ map: opac(), alphaTest: 0.3, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.55 });
-      else if (/head|face|eye|teeth|tongue/.test(n)) out = new THREE.MeshPhysicalMaterial({ map: head, roughness: 1, roughnessMap: headRough, normalMap: headN, normalScale: NORMAL_SCALE, sheen: 0.35, sheenColor: SKIN_SHEEN, sheenRoughness: 0.55 });
-      else { out = new THREE.MeshStandardMaterial({ map: body, roughness: 1, roughnessMap: bodyRough, normalMap: bodyN, normalScale: NORMAL_SCALE }); out.userData.body = true; }
+      if (/opacity|hair|lash|brow/.test(n)) out = new THREE.MeshToonMaterial({ map: opac(), gradientMap: TOON_RAMP, alphaTest: 0.3, alphaToCoverage: true, side: THREE.DoubleSide });
+      else if (/head|face|eye|teeth|tongue/.test(n)) out = new THREE.MeshToonMaterial({ map: head, gradientMap: TOON_RAMP, normalMap: headN, normalScale: NORMAL_SCALE });
+      else { out = new THREE.MeshToonMaterial({ map: body, gradientMap: TOON_RAMP, normalMap: bodyN, normalScale: NORMAL_SCALE }); out.userData.body = true; }
       out.name = m.name; mats.set(m, out); return out;
     };
     obj.traverse(o => {

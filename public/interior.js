@@ -3,7 +3,7 @@
 // The room is built away from the street (the street can't be seen through the walls anyway) and you
 // walk back out through the same door.
 import * as THREE from 'three';
-import { leafMaterial, crownGeometry } from './look.js';
+import { leafMaterial, crownGeometry, patternTexture } from './look.js';
 import { makeLaptop } from './laptop.js';
 
 const W = 11, D = 9, H = 3.4;           // room: width (x), depth (z), height (m). The glass front is at +z.
@@ -63,16 +63,10 @@ function textures() {
 
 // photo-scanned materials (Poly Haven, CC0): rx × ry repeats across the surface
 const loader = new THREE.TextureLoader(), photoCache = new Map();
-function photo(name, rx, ry, { color = '#ffffff', roughness, normalScale = 1 } = {}) {
-  const tex = (m, srgb) => {
-    // one texture per repeat size (a clone made before the image arrives would never upload)
-    const key = `${name}_${m}_${rx.toFixed(2)}_${ry.toFixed(2)}`;
-    if (!photoCache.has(key)) { const t = loader.load(`tex/${name}_${m}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.repeat.set(rx, ry); if (srgb) t.colorSpace = THREE.SRGBColorSpace; photoCache.set(key, t); }
-    return photoCache.get(key);
-  };
-  const m = new THREE.MeshStandardMaterial({ map: tex('diff', true), normalMap: tex('nor_gl'), roughnessMap: tex('rough'), color, normalScale: new THREE.Vector2(normalScale, normalScale) });
-  if (roughness != null) m.roughness = roughness;
-  return m;
+function photo(name, rx, ry, { color = '#ffffff', roughness } = {}) {
+  // house style: the drawn pattern (planks, brick courses, marble veins), not a photo
+  const t = patternTexture(name).clone(); t.repeat.set(rx, ry); t.needsUpdate = true;
+  return new THREE.MeshStandardMaterial({ map: t, color, roughness: roughness ?? 0.85 });
 }
 const lam = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o });
 function box(w, h, d, mat, x, y, z, grp, shadow = true) {
@@ -131,13 +125,13 @@ export function buildInterior(cafe, at) {
   const accent = ['#1E6B52', '#9C3D2E', '#2F4858', '#7A5C3E'][Math.floor(seed * 4)];
 
   /* shell: walls face inwards only, so the camera can look in from behind a wall */
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), photo('wood_floor', W / 2, D / 2, { color: '#f2dcc2' }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), photo('wood_floor', W / 2.4, D / 2.4));
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; grp.add(floor);
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), lam('#2d2f31', { roughness: 0.9 }));
   ceil.rotation.x = Math.PI / 2; ceil.position.y = H; ceil.castShadow = true; grp.add(ceil);
   const brick = photo('red_brick_03', D / 2, H / 2);
   const brickM = new THREE.Mesh(new THREE.PlaneGeometry(D, H), brick); brickM.position.set(-W / 2, H / 2, 0); brickM.rotation.y = Math.PI / 2; brickM.receiveShadow = true; brickM.castShadow = true; grp.add(brickM);
-  const plasterIn = (w) => photo('plastered_wall_04', w / 2.5, H / 2.5, { color: '#f1e6d4' });
+  const plasterIn = (w) => photo('plastered_wall_04', w / 2.5, H / 2.5);
   const wall2 = (w, mat, x, z, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, H), mat); m.position.set(x, H / 2, z); m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true; grp.add(m); return m; };
   wall2(W, plasterIn(W), 0, -D / 2, 0);                 // back wall, behind the counter
   wall2(D, plasterIn(D), W / 2, 0, -Math.PI / 2);       // right wall

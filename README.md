@@ -44,9 +44,8 @@ Follow [SUPABASE_SETUP.md](SUPABASE_SETUP.md). It takes about 10 minutes:
 |---|---|
 | `public/main.js` | 3D world, movement, camera, people, café pins and sheets, check-in, login and profile UI |
 | `public/street.js` | Footpaths, medians and crossing islands, lane markings, zebra crossings, traffic signals, lamps, bus stops, signboards, café fronts, traffic |
-| `public/look.js` | Sky lighting, photo surfaces, Bengaluru facades (sunshades, grilles, shutters, glass), trees, soil |
+| `public/look.js` | galli's house style: painted sky, one colour palette, flat drawn surfaces, Bengaluru facades (sunshades, balconies, shutters, glass), round low-poly trees, soil |
 | `public/vehicles.js` | Cars, autos, BMTC buses, parked scooters |
-| `public/tex/` | Poly Haven textures and sky (CC0, 7 MB) |
 | `public/examples.js` | Example check-ins (invented names, companies and topics, always labelled EXAMPLE) |
 | `public/humans.js` | Loads Rocketbox avatars, applies textures, blends idle/walk/run, plays gestures |
 | `public/db.js` | Supabase (login, profiles, check-ins, waves, live updates), with a demo-mode fallback |
@@ -79,7 +78,7 @@ Other cities work the same way. Each area is about 1.2 km square.
 - galli's own code: MIT licence (see `LICENSE`). Reuse it freely; keep the copyright notice. The third-party material below keeps its own licence.
 - Map data © OpenStreetMap contributors, ODbL. Keep the on-screen credit.
 - Avatars and animations: Microsoft Rocketbox, MIT licence © Microsoft. Keep the credit. Its licence text is in `public/humans/LICENSE-Rocketbox.txt`.
-- Road, paver and plaster textures and the sky: Poly Haven (polyhaven.com), CC0. No credit required.
+- Look: galli's own hand-made style. Every surface, the sky and the trees are drawn in code; no photo textures. People are cel-shaded to match.
 
 ## Known gaps
 

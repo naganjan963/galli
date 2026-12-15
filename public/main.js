@@ -29,12 +29,12 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 
 const scene = new THREE.Scene();
-const SKY = new THREE.Color('#D9CDB8'); // warm Bengaluru haze
+const SKY = new THREE.Color('#EFDCC2'); // warm haze at the horizon
 scene.background = SKY;
 scene.fog = new THREE.Fog(SKY, 120, 520);
 const camera = new THREE.PerspectiveCamera(50, 1, 0.2, 900);
-const hemi = new THREE.HemisphereLight('#E8E2D6', '#8C6E52', 0.4); scene.add(hemi);
-const sun = new THREE.DirectionalLight('#FFD29A', 3.4); // warm late-afternoon light
+const hemi = new THREE.HemisphereLight('#DCEBFA', '#D2B48C', 0.95); scene.add(hemi); // a generous soft fill: shadows stay coloured, never black
+const sun = new THREE.DirectionalLight('#FFE3BD', 2.5); // warm afternoon sun
 sun.castShadow = true;
 sun.shadow.mapSize.set(innerWidth > 900 ? 4096 : 2048, innerWidth > 900 ? 4096 : 2048);
 Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 260 });
@@ -62,8 +62,8 @@ function applyTime(force = false) {
   if (!force && Math.abs(k - nightNow) < 0.005) return;
   nightNow = k;
   const e = k * k * (3 - 2 * k); // ease, so dusk doesn't fall off a cliff
-  sun.intensity = 3.4 + (0.55 - 3.4) * e; sun.color.copy(DAY.sun).lerp(NIGHT.sun, e); // late sun, then moonlight
-  hemi.intensity = 0.4 + (0.62 - 0.4) * e; hemi.color.copy(DAY.sky).lerp(NIGHT.sky, e); hemi.groundColor.copy(DAY.ground).lerp(NIGHT.ground, e);
+  sun.intensity = 2.5 + (0.55 - 2.5) * e; sun.color.copy(DAY.sun).lerp(NIGHT.sun, e); // late sun, then moonlight
+  hemi.intensity = 0.95 + (0.62 - 0.95) * e; hemi.color.copy(DAY.sky).lerp(NIGHT.sky, e); hemi.groundColor.copy(DAY.ground).lerp(NIGHT.ground, e);
   scene.fog.color.copy(DAY.fog).lerp(NIGHT.fog, e);
   if (scene.background?.isColor) scene.background.copy(scene.fog.color);
   scene.backgroundIntensity = 0.85 + (0.06 - 0.85) * e;
@@ -126,8 +126,8 @@ const ROAD_STYLE = {
 };
 const DRIVE = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'unclassified']);
 const FACADE = facadeMaterials();
-const asphalt = surface('asphalt_02', 5, { color: '#c9c6c4', normalScale: 0.8 });
-const asphaltLane = surface('asphalt_02', 5, { color: '#d8d2cb', normalScale: 0.8 });
+const asphalt = surface('asphalt_02', 5);
+const asphaltLane = surface('asphalt_02', 5, { color: '#E6E2DC' });
 const leaves = leafMaterial();
 const mats = {};
 const lambert = c => (mats[c] ||= new THREE.MeshStandardMaterial({ color: c, roughness: 0.95 }));

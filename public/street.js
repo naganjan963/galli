@@ -54,7 +54,7 @@ function canvasTex(w, h, draw, repeat = 1) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
-const kerbTex = canvasTex(64, 16, (g, w, h) => { for (let x = 0; x < w; x += 16) { g.fillStyle = (x / 16) % 2 ? '#f2efe8' : '#2b2b2b'; g.fillRect(x, 0, 16, h); } });
+const kerbTex = canvasTex(64, 16, (g, w, h) => { for (let x = 0; x < w; x += 16) { g.fillStyle = (x / 16) % 2 ? '#F7F3EA' : '#3A3D44'; g.fillRect(x, 0, 16, h); } });
 
 /** Give a flat XZ geometry world-planar UVs (metres / scale). */
 export function planarUV(g, scale) {
@@ -226,9 +226,8 @@ export function buildStreet(MAP, H, grp) {
           const h1 = rnd(ax + d, az), h2 = rnd(az + d, ax), off = (h2 - 0.5) * (road.w - 1.6);
           const x = ax + ux * d - uz * off, z = az + uz * d + ux * off;
           if (otherRoadAt(x, z, road) && h1 > 0.3) continue;
-          if (h1 < 0.22) sets.patch.push([x, z, ang + h2, 1.4 + h2 * 3.2, 1 + h1 * 4]);
-          else if (h1 < 0.36) sets.oil.push([x, z, ang, 0.9 + h2 * 1.2, 1.6 + h2 * 1.5]);
-          else if (h1 < 0.41 && road.w >= 7) sets.hole.push([x, z, h2 * 6, 0.75, 0.75]);
+          // (house style: clean roads, so no tar patches or oil stains; just the odd manhole cover)
+          if (h1 > 0.36 && h1 < 0.41 && road.w >= 7) sets.hole.push([x, z, h2 * 6, 0.75, 0.75]);
         }
       }
     }
