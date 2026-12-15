@@ -73,6 +73,38 @@ function geoFrom(pos, uv) {
   g.computeVertexNormals(); return g;
 }
 const lam = c => new THREE.MeshStandardMaterial({ color: c });
+/** Paint a geometry one colour (as vertex colours), ready to merge with differently painted parts. */
+function tint(g, c) {
+  g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv');
+  const col = new THREE.Color(c), a = new Float32Array(g.attributes.position.count * 3);
+  for (let i = 0; i < a.length; i += 3) { a[i] = col.r; a[i + 1] = col.g; a[i + 2] = col.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g;
+}
+const POLE = '#9a9fa3', HEAD = '#3a3d41', LENS = '#e9ecef', PLINTH = '#bdb7ad';
+/** A street light the way Bengaluru's are now: a tapered galvanised octagonal pole on a painted concrete plinth,
+ *  a swan-neck arm, and a flat LED head angled slightly up. Arms reach along +z; `arms` = [+1] or [+1, -1]. */
+function streetLightGeometry(height, reach, arms) {
+  const parts = [
+    tint(new THREE.BoxGeometry(0.42, 0.55, 0.42).translate(0, 0.275 - 0.15, 0), PLINTH),
+    tint(new THREE.BoxGeometry(0.44, 0.06, 0.44).translate(0, 0.3, 0), '#2a2a2a'),           // its black band
+    tint(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 8).translate(0, 0.42, 0), POLE),        // base flange
+    tint(new THREE.CylinderGeometry(0.055, 0.1, height, 8).translate(0, height / 2 + 0.4, 0), POLE),
+    tint(new THREE.BoxGeometry(0.16, 0.26, 0.1).translate(0, 2.3, 0.08), '#7c8186'),          // the junction box
+  ];
+  for (const sd of arms) {
+    const top = height + 0.4;
+    const curve = new THREE.CubicBezierCurve3(new THREE.Vector3(0, top - 0.7, 0), new THREE.Vector3(0, top + 0.15, 0),
+      new THREE.Vector3(0, top + 0.35, sd * reach * 0.45), new THREE.Vector3(0, top + 0.3, sd * reach));
+    parts.push(tint(new THREE.TubeGeometry(curve, 12, 0.038, 6), POLE));
+    const head = new THREE.Group();
+    const body = new THREE.BoxGeometry(0.3, 0.08, 0.68), lens = new THREE.BoxGeometry(0.24, 0.01, 0.5);
+    lens.translate(0, -0.045, 0.04);
+    for (const [g, c] of [[body, HEAD], [lens, LENS]]) {
+      g.rotateX(sd * -0.08); g.translate(0, top + 0.28, sd * (reach + 0.3)); parts.push(tint(g, c));
+    }
+  }
+  return mergeGeometries(parts);
+}
 
 export function buildStreet(MAP, H, grp) {
   const { nearestRoad, inBuilding, buildingsNear, hash, LIMIT } = H;
@@ -163,6 +195,51 @@ export function buildStreet(MAP, H, grp) {
     im.receiveShadow = true; grp.add(im);
   };
   paint(white, '#ECE8DF'); paint(yellow, '#E8C14A');
+
+  /* ---- road wear: tar patches over old digging, oil stains where traffic waits, and manhole covers ---- */
+  {
+    const rnd = (a, b) => hash(a * 12.9898 + b * 78.233);
+    const blob = (g, w, h, fill, edge, seed) => { // an irregular patch with a soft edge
+      g.fillStyle = fill; g.beginPath();
+      for (let k = 0; k <= 24; k++) { const t = k / 24 * Math.PI * 2, rr = 0.36 + 0.1 * Math.sin(t * 3 + seed) + 0.05 * Math.sin(t * 7 + seed * 2); const px = w / 2 + Math.cos(t) * w * rr, py = h / 2 + Math.sin(t) * h * rr; k ? g.lineTo(px, py) : g.moveTo(px, py); }
+      g.fill(); if (edge) { g.strokeStyle = edge; g.lineWidth = 3; g.stroke(); }
+    };
+    const patchTex = canvasTex(128, 128, (g, w, h) => { g.filter = 'blur(1.5px)'; blob(g, w, h, 'rgba(38,36,36,.75)', 'rgba(20,20,20,.5)', 1.3); g.filter = 'none'; for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(${90 + Math.random() * 60 | 0},${90 + Math.random() * 60 | 0},${90 + Math.random() * 60 | 0},.35)`; g.fillRect(20 + Math.random() * 88, 20 + Math.random() * 88, 1.5, 1.5); } });
+    const oilTex = canvasTex(128, 128, (g, w, h) => { g.filter = 'blur(8px)'; blob(g, w, h, 'rgba(10,10,12,.45)', null, 4.1); });
+    const holeTex = canvasTex(128, 128, (g, w, h) => {
+      g.fillStyle = '#3d3b39'; g.beginPath(); g.arc(64, 64, 62, 0, 7); g.fill();
+      g.fillStyle = '#56524d'; g.beginPath(); g.arc(64, 64, 52, 0, 7); g.fill();
+      g.strokeStyle = 'rgba(25,25,25,.8)'; g.lineWidth = 3; for (let r = 14; r < 52; r += 9) { g.beginPath(); g.arc(64, 64, r, 0, 7); g.stroke(); }
+      for (let a = 0; a < 8; a++) { g.beginPath(); g.moveTo(64, 64); g.lineTo(64 + Math.cos(a * Math.PI / 4) * 52, 64 + Math.sin(a * Math.PI / 4) * 52); g.stroke(); }
+      g.fillStyle = 'rgba(120,80,50,.25)'; g.beginPath(); g.arc(50, 74, 30, 0, 7); g.fill(); // rust
+    });
+    const decal = (tex, rough) => new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: rough, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const sets = { patch: [], oil: [], hole: [] };
+    for (const road of MAP.roads) {
+      if (!DRIVE.has(road.t) || road.w < 5) continue;
+      for (let i = 0; i < road.p.length - 1; i++) {
+        const [ax, az] = road.p[i], [bx, bz] = road.p[i + 1];
+        if (!inside(ax, az, 0) && !inside(bx, bz, 0)) continue;
+        const L = Math.hypot(bx - ax, bz - az); if (L < 6) continue;
+        const ux = (bx - ax) / L, uz = (bz - az) / L, ang = Math.atan2(ux, uz);
+        for (let d = 3; d < L - 3; d += 9) {
+          const h1 = rnd(ax + d, az), h2 = rnd(az + d, ax), off = (h2 - 0.5) * (road.w - 1.6);
+          const x = ax + ux * d - uz * off, z = az + uz * d + ux * off;
+          if (otherRoadAt(x, z, road) && h1 > 0.3) continue;
+          if (h1 < 0.22) sets.patch.push([x, z, ang + h2, 1.4 + h2 * 3.2, 1 + h1 * 4]);
+          else if (h1 < 0.36) sets.oil.push([x, z, ang, 0.9 + h2 * 1.2, 1.6 + h2 * 1.5]);
+          else if (h1 < 0.41 && road.w >= 7) sets.hole.push([x, z, h2 * 6, 0.75, 0.75]);
+        }
+      }
+    }
+    for (const [k, mat] of [['patch', decal(patchTex, 0.95)], ['oil', decal(oilTex, 0.35)], ['hole', decal(holeTex, 0.55)]]) {
+      const arr = sets[k]; if (!arr.length) continue;
+      const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, arr.length), o = new THREE.Object3D();
+      arr.forEach(([x, z, a, w, l], i) => { o.position.set(x, 0.062, z); o.rotation.set(0, a, 0); o.scale.set(w, 1, l); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
+      im.receiveShadow = true; im.renderOrder = 1; grp.add(im);
+    }
+    console.info(`[galli] road wear: ${sets.patch.length} patches, ${sets.oil.length} oil stains, ${sets.hole.length} manholes`);
+  }
 
   /* ---- traffic lights ---- */
   // OSM rarely maps every signal out east, so big junctions (two roads ≥ 10 m wide) get one too.
@@ -282,20 +359,32 @@ export function buildStreet(MAP, H, grp) {
         // (a divided road's inner side is the median, which has lamps of its own down the middle)
         const twin = divided.has(road) && nearestRoad(x, z, rd => rd !== road && divided.has(rd));
         if (twin && twin.d < twin.road.w / 2 + 3) continue;
-        if (inside(x, z, 0) && !inBuilding(x, z) && !otherRoadAt(x, z, road)) lampSpots.push([x, z, Math.atan2(ux, uz) + (s > 0 ? -Math.PI / 2 : Math.PI / 2)]);
+        if (inside(x, z, 0) && !inBuilding(x, z) && !otherRoadAt(x, z, road)) lampSpots.push([x, z, Math.atan2(ux, uz) + (s > 0 ? -Math.PI / 2 : Math.PI / 2), road, s, i * 1e4 + d]);
       }
     }
   }
   if (lampSpots.length) {
-    const lampGeo = mergeGeometries([
-      new THREE.CylinderGeometry(0.07, 0.1, 7.5, 6).translate(0, 3.75, 0),
-      new THREE.BoxGeometry(0.08, 0.08, 1.6).translate(0, 7.4, 0.75),
-      new THREE.BoxGeometry(0.32, 0.12, 0.6).translate(0, 7.35, 1.5)
-    ].map(g => { g.deleteAttribute('uv'); return g.index ? g.toNonIndexed() : g; }));
-    const im = new THREE.InstancedMesh(lampGeo, lam('#5a5e63'), lampSpots.length);
+    const lampGeo = streetLightGeometry(7.6, 1.7, [1]);
+    const im = new THREE.InstancedMesh(lampGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.35 }), lampSpots.length);
     const o = new THREE.Object3D();
-    lampSpots.forEach(([x, z, a], i) => { o.position.set(x, KERB, z); o.rotation.set(0, a, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); lampHeads.push([x + Math.sin(a) * 1.5, KERB + 7.28, z + Math.cos(a) * 1.5]); });
+    lampSpots.forEach(([x, z, a], i) => { o.position.set(x, KERB, z); o.rotation.set(0, a, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); lampHeads.push([x + Math.sin(a) * 2.0, KERB + 8.23, z + Math.cos(a) * 2.0]); });
     im.castShadow = true; grp.add(im);
+    // overhead cables: a few sagging lines from pole to pole down each side of the road, as on every Bengaluru street
+    const cable = [], key = l => l[3].id ?? MAP.roads.indexOf(l[3]);
+    const runs = new Map();
+    for (const l of lampSpots) { const k = key(l) + '|' + l[4]; (runs.get(k) || runs.set(k, []).get(k)).push(l); }
+    for (const run of runs.values()) {
+      run.sort((p, q) => p[5] - q[5]);
+      for (let i = 0; i < run.length - 1; i++) {
+        const [ax, az] = run[i], [bx, bz] = run[i + 1], L = Math.hypot(bx - ax, bz - az);
+        if (L > 40 || L < 5) continue;
+        for (const [h, sag, side] of [[7.1, 0.7, 0.06], [6.8, 0.9, -0.06], [6.3, 1.2, 0]]) {
+          const n = 10, px = -(bz - az) / L * side, pz = (bx - ax) / L * side;
+          for (let k = 0; k < n; k++) for (const t of [k / n, (k + 1) / n]) cable.push(ax + (bx - ax) * t + px, KERB + h - sag * 4 * t * (1 - t), az + (bz - az) * t + pz);
+        }
+      }
+    }
+    if (cable.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(cable, 3)); grp.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#1b1c1e' }))); }
   }
 
   /* ---- bus stops ---- */
@@ -719,20 +808,12 @@ export function buildStreet(MAP, H, grp) {
     const lamps = [];
     for (const g of lampCands) if (!lamps.some(l => Math.hypot(l.x - g.x, l.z - g.z) < 26)) lamps.push(g);
     if (lamps.length) {
-      const reach = 1.9, geo = mergeGeometries([
-        new THREE.CylinderGeometry(0.08, 0.13, 8.2, 8).translate(0, 4.1, 0),
-        new THREE.CylinderGeometry(0.2, 0.24, 0.5, 8).translate(0, 0.25, 0), // its base
-        new THREE.BoxGeometry(0.08, 0.08, reach * 2).translate(0, 8.05, 0),
-        new THREE.BoxGeometry(0.06, 0.06, 1.1).rotateX(0.6).translate(0, 7.75, 0.45), // braces
-        new THREE.BoxGeometry(0.06, 0.06, 1.1).rotateX(-0.6).translate(0, 7.75, -0.45),
-        new THREE.BoxGeometry(0.34, 0.13, 0.62).translate(0, 8.0, reach),
-        new THREE.BoxGeometry(0.34, 0.13, 0.62).translate(0, 8.0, -reach)
-      ].map(q => { q.deleteAttribute('uv'); return q.index ? q.toNonIndexed() : q; }));
-      const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: '#5a5e63', roughness: 0.6, metalness: 0.3 }), lamps.length);
+      const reach = 1.9, geo = streetLightGeometry(8.0, reach, [1, -1]);
+      const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.35 }), lamps.length);
       const o = new THREE.Object3D();
       lamps.forEach((l, i) => {
         o.position.set(l.x, KERB, l.z); o.rotation.set(0, Math.atan2(l.nx, l.nz), 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix);
-        for (const sd of [1, -1]) lampHeads.push([l.x + l.nx * reach * sd, KERB + 7.93, l.z + l.nz * reach * sd]);
+        for (const sd of [1, -1]) lampHeads.push([l.x + l.nx * (reach + 0.3) * sd, KERB + 8.63, l.z + l.nz * (reach + 0.3) * sd]);
       });
       im.castShadow = true; grp.add(im);
     }
@@ -787,20 +868,29 @@ export function buildStreet(MAP, H, grp) {
   const lampGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#d9d4c8'), side: THREE.DoubleSide, toneMapped: false });
   const poolTex = canvasTex(128, 128, (g, w, h) => {
     const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-    r.addColorStop(0, 'rgba(255,214,150,1)'); r.addColorStop(0.35, 'rgba(255,200,130,0.55)'); r.addColorStop(0.7, 'rgba(255,190,120,0.15)'); r.addColorStop(1, 'rgba(255,190,120,0)');
+    r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.35, 'rgba(255,255,255,0.55)'); r.addColorStop(0.7, 'rgba(255,255,255,0.15)'); r.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = r; g.fillRect(0, 0, w, h);
   });
   const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  // the haze round a bright lamp at night
+  const haloTex = canvasTex(64, 64, (g, w, h) => { const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.15, 'rgba(255,255,255,.55)'); r.addColorStop(0.5, 'rgba(255,255,255,.12)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, w, h); });
+  const haloMat = new THREE.PointsMaterial({ map: haloTex, size: 3.2, sizeAttenuation: true, vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   if (lampHeads.length) {
-    const glow = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.3, 0.55).rotateX(Math.PI / 2), lampGlowMat, lampHeads.length);
-    const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2), poolMat, lampHeads.length);
-    const o = new THREE.Object3D();
+    // most of the city's lamps are white LED now; here and there an old sodium lamp still burns orange
+    const LED = new THREE.Color('#e4ebff'), SODIUM = new THREE.Color('#ffb35c'), POOL_LED = new THREE.Color('#cfd8ef'), POOL_NA = new THREE.Color('#ffb066');
+    const glow = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.24, 0.5).rotateX(Math.PI / 2), lampGlowMat, lampHeads.length);
+    const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2), poolMat, lampHeads.length);
+    const o = new THREE.Object3D(), hp = [], hc = [];
     lampHeads.forEach(([x, y, z], i) => {
-      o.position.set(x, y - 0.07, z); o.updateMatrix(); glow.setMatrixAt(i, o.matrix);
-      o.position.set(x, KERB + 0.02, z); o.updateMatrix(); pools.setMatrixAt(i, o.matrix);
+      const na = hash(x * 0.37 + z * 1.13) < 0.2;
+      o.position.set(x, y - 0.13, z); o.updateMatrix(); glow.setMatrixAt(i, o.matrix); glow.setColorAt(i, na ? SODIUM : LED);
+      o.position.set(x, KERB + 0.02, z); o.updateMatrix(); pools.setMatrixAt(i, o.matrix); pools.setColorAt(i, na ? POOL_NA : POOL_LED);
+      hp.push(x, y - 0.25, z); const c = na ? SODIUM : LED; hc.push(c.r, c.g, c.b);
     });
+    const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(hp, 3)); hg.setAttribute('color', new THREE.Float32BufferAttribute(hc, 3));
+    const halos = new THREE.Points(hg, haloMat); halos.renderOrder = 3; halos.frustumCulled = false;
     pools.renderOrder = 2; pools.frustumCulled = glow.frustumCulled = false;
-    grp.add(glow, pools);
+    grp.add(glow, pools, halos);
   }
   // café lights: warm bulbs on a dark wire, and a warm wash over the tables and the footpath
   const bulbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#cfc6b4'), toneMapped: false });
@@ -837,11 +927,11 @@ export function buildStreet(MAP, H, grp) {
     });
   }
   const bulbDay = new THREE.Color('#cfc6b4'), bulbNight = new THREE.Color('#ffc96e').multiplyScalar(2.6);
-  const dayGlow = new THREE.Color('#d9d4c8'), nightGlow = new THREE.Color('#fff0c8').multiplyScalar(2.2);
+  const dayGlow = new THREE.Color('#d9d4c8'), nightGlow = new THREE.Color('#ffffff').multiplyScalar(2.4);
   /** 0 = day, 1 = full night: lamps (and shop signs) come on as it gets dark. */
   function setNight(k) {
     lampGlowMat.color.copy(dayGlow).lerp(nightGlow, k);
-    poolMat.opacity = 0.9 * k;
+    poolMat.opacity = 0.95 * k; haloMat.opacity = 0.75 * k;
     bulbMat.color.copy(bulbDay).lerp(bulbNight, k);
     cafePoolMat.opacity = 1.0 * k;
     nightK = k; placeCafeLights();
