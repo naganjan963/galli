@@ -39,7 +39,7 @@ const PX = 256;
 function canvas() { const c = document.createElement('canvas'); c.width = c.height = PX; return c; }
 const m2p = m => m / CELL * PX;
 
-function facadeTexture(draw, plaster) {
+function facadeTexture(draw, plaster, extra = []) {
   const col = canvas(), rough = canvas(), glow = canvas();
   const paint = () => {
     const g = col.getContext('2d'), r = rough.getContext('2d');
@@ -67,7 +67,7 @@ function facadeTexture(draw, plaster) {
   col.tex = new THREE.CanvasTexture(col); rough.tex = new THREE.CanvasTexture(rough); glow.tex = new THREE.CanvasTexture(glow);
   for (const t of [col.tex, rough.tex, glow.tex]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / CELL, 1 / STOREY); t.anisotropy = 8; }
   col.tex.colorSpace = THREE.SRGBColorSpace;
-  paint(); plaster.addEventListener('load', paint);
+  paint(); plaster.addEventListener('load', paint); extra.forEach(im => im.addEventListener('load', paint));
   return { map: col.tex, roughnessMap: rough.tex, emissiveMap: glow.tex };
 }
 // cut a hole in the "paintable" alpha and fill it
@@ -98,8 +98,10 @@ export function facadeMaterials() {
   const plasterNormal = loader.load('tex/painted_plaster_wall_nor_gl.jpg');
   plasterNormal.wrapS = plasterNormal.wrapT = THREE.RepeatWrapping; plasterNormal.repeat.set(1 / 2.5, 1 / 2.5);
   // lit: the share of windows with a light on after dark (each window decides for itself, the same every night)
-  const make = (draw, lit = 0.45, warm = '#ffd08a') => {
-    const t = facadeTexture(draw, plaster);
+  // a real painted rolling shutter (Poly Haven, CC0) for shops that are shut
+  const shutter = new Image(); shutter.src = 'tex/painted_metal_shutter_diff.jpg';
+  const make = (draw, lit = 0.45, warm = '#ffd08a', extra = []) => {
+    const t = facadeTexture(draw, plaster, extra);
     const m = new THREE.MeshStandardMaterial({ ...t, normalMap: plasterNormal, normalScale: new THREE.Vector2(0.6, 0.6), vertexColors: true, metalness: 0, emissive: new THREE.Color(warm), emissiveIntensity: 0 });
     m.userData.lit = { value: lit };
     m.onBeforeCompile = sh => { // paint colour only where the texture says "wall"
@@ -134,16 +136,21 @@ export function facadeMaterials() {
         g.fillStyle = 'rgba(255,236,200,.35)'; g.fillRect(10, fy + 34, PX - 20, 8); // tube lights
       } else {
         solid(g, r, 10, fy + 34, PX - 20, bottom - fy - 34, '#9aa0a6', '#808080');
-        g.fillStyle = 'rgba(40,44,50,.35)'; for (let y = fy + 38; y < bottom; y += 7) g.fillRect(10, y, PX - 20, 2);
+        if (shutter.complete && shutter.naturalWidth) { // the photo, a little greyed, as a rolled-down shutter
+          g.save(); g.globalAlpha = 0.9; g.drawImage(shutter, 0, 0, shutter.naturalWidth / 2, shutter.naturalHeight / 2, 10, fy + 34, PX - 20, bottom - fy - 34); g.restore();
+          r.fillStyle = '#909090'; r.fillRect(10, fy + 34, PX - 20, bottom - fy - 34);
+        } else { g.fillStyle = 'rgba(40,44,50,.35)'; for (let y = fy + 38; y < bottom; y += 7) g.fillRect(10, y, PX - 20, 2); }
+        g.fillStyle = 'rgba(20,20,20,.55)'; g.fillRect(10, bottom - 6, PX - 20, 4); // the bottom bar and its lock
       }
-    }, 0.85, '#fff0d0'),
+    }, 0.85, '#fff0d0', [shutter]),
     office: make((g, r) => { // curtain-wall glass, the Whitefield tech-park look
       const gr = g.createLinearGradient(0, 0, PX, PX); gr.addColorStop(0, '#4f7186'); gr.addColorStop(1, '#2a4253');
       solid(g, r, 0, 0, PX, PX - 26, gr, '#181818');
       solid(g, r, 0, PX - 26, PX, 26, '#c9ccd0', '#909090');
       g.fillStyle = '#b9bec4'; g.fillRect(PX / 2 - 3, 0, 6, PX - 26); g.fillRect(0, 0, 6, PX - 26);
     }, 0.3, '#f4e6c8'),
-    roof: new THREE.MeshStandardMaterial({ color: '#9c968e', roughness: 0.95, map: (() => { const t = loader.load('tex/painted_plaster_wall_diff.jpg'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 6, 1 / 6); t.colorSpace = THREE.SRGBColorSpace; return t; })() })
+    // flat concrete terraces, weathered (Poly Haven, CC0)
+    roof: surface('concrete_floor_worn_001', 4, { color: '#c9c3ba' })
   };
 }
 /** After dark (k: 0 day .. 1 night), the windows with a light on glow. */

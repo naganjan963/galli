@@ -426,6 +426,24 @@ export function buildStreet(MAP, H, grp) {
   const cafeBulbs = [], cafeWires = [], cafeGlow = []; // festoon bulbs along each awning, their wire, and the warm light on the tables
   const tableTop = new THREE.CylinderGeometry(0.42, 0.42, 0.05, 16), tableLeg = new THREE.CylinderGeometry(0.05, 0.05, 0.74, 6), stoolGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.46, 10);
   const woodM = lam('#7B5539'), metalM = lam('#45484c'), stoolM = lam('#C2412D');
+  // a café's glass shopfront: what you see through it is a warm room with pendant lights and a counter
+  const shopGlass = (() => {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+    const bg = g.createLinearGradient(0, 0, 0, 256); bg.addColorStop(0, '#5a3a24'); bg.addColorStop(0.55, '#9c6b45'); bg.addColorStop(1, '#3b2618');
+    g.fillStyle = bg; g.fillRect(0, 0, 512, 256);
+    g.filter = 'blur(3px)';
+    g.fillStyle = '#2a1a10'; g.fillRect(40, 150, 300, 70);                    // counter
+    g.fillStyle = '#e9e2d4'; g.fillRect(40, 146, 300, 8);                     // its marble top
+    g.fillStyle = '#1d1d1d'; g.fillRect(380, 40, 110, 60);                    // menu board
+    for (const x of [90, 200, 310, 420]) { g.fillStyle = '#111'; g.fillRect(x - 1, 0, 2, 50); g.beginPath(); g.moveTo(x - 22, 72); g.lineTo(x + 22, 72); g.lineTo(x + 8, 50); g.lineTo(x - 8, 50); g.fill();
+      const l = g.createRadialGradient(x, 78, 2, x, 78, 46); l.addColorStop(0, 'rgba(255,214,150,.95)'); l.addColorStop(1, 'rgba(255,214,150,0)'); g.fillStyle = l; g.fillRect(x - 50, 40, 100, 90); }
+    for (const x of [120, 260, 400]) { g.fillStyle = 'rgba(30,20,14,.85)'; g.beginPath(); g.ellipse(x, 222, 40, 9, 0, 0, 7); g.fill(); g.fillRect(x - 3, 222, 6, 30); } // tables
+    g.filter = 'none';
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  const shopFrontM = new THREE.MeshStandardMaterial({ map: shopGlass, emissive: new THREE.Color('#ffffff'), emissiveMap: shopGlass, emissiveIntensity: 0.35, roughness: 0.08, metalness: 0.2 });
+  signMats.push(shopFrontM); // brighter after dark, like the signboards
+  const frameM = new THREE.MeshStandardMaterial({ color: '#1f1b18', metalness: 0.5, roughness: 0.45 });
   for (const p of MAP.pois) {
     if (!p.w) continue;
     if (!inside(p.p[0], p.p[1], 0)) continue;
@@ -433,6 +451,15 @@ export function buildStreet(MAP, H, grp) {
     const spot = { id: p.id, n: p.n, kind: p.k, tags: p.t || {}, x: p.p[0], z: p.p[1], tables: [] };
     if (f) {
       spot.x = f.x + f.nx * 1.2; spot.z = f.z + f.nz * 1.2; spot.face = Math.atan2(f.nx, f.nz);
+      // glass shopfront on the ground floor, with a dark frame and a door: a café, not a house
+      {
+        const sw = Math.min(f.len * 0.8, 6), a = Math.atan2(f.nx, f.nz), ox = f.x + f.nx * 0.06, oz = f.z + f.nz * 0.06;
+        const front = new THREE.Mesh(new THREE.PlaneGeometry(sw, 2.55), shopFrontM); front.position.set(ox, 1.42, oz); front.rotation.y = a; grp.add(front);
+        const bar = (w, h, ux, y) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.1), frameM); b.position.set(ox - f.nz * ux + f.nx * 0.03, y, oz + f.nx * ux + f.nz * 0.03); b.rotation.y = a; b.castShadow = true; grp.add(b); };
+        bar(sw + 0.1, 0.1, 0, 2.72); bar(sw + 0.1, 0.16, 0, 0.16);
+        for (const u of [-sw / 2, -sw / 6, sw / 6, sw / 2]) bar(0.07, 2.6, u, 1.42);
+        bar(0.05, 2.4, sw / 6 + 0.9, 1.32); // the door's far edge
+      }
       // striped awning over the door
       const aw = document.createElement('canvas'); aw.width = 64; aw.height = 8;
       const ag = aw.getContext('2d'); for (let x = 0; x < 64; x += 8) { ag.fillStyle = (x / 8) % 2 ? '#F4EDE1' : (hash(p.n) < 0.5 ? '#1E6B52' : '#9C3D2E'); ag.fillRect(x, 0, 8, 8); }

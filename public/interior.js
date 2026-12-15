@@ -3,7 +3,7 @@
 // The room is built away from the street (the street can't be seen through the walls anyway) and you
 // walk back out through the same door.
 import * as THREE from 'three';
-import { surface, leafMaterial, crownGeometry } from './look.js';
+import { leafMaterial, crownGeometry } from './look.js';
 import { makeLaptop } from './laptop.js';
 
 const W = 11, D = 9, H = 3.4;           // room: width (x), depth (z), height (m). The glass front is at +z.
@@ -30,32 +30,6 @@ function textures() {
   if (T) return T;
   const r = rng(0.37);
   T = {
-    // warm oak planks, 2 m square: eight boards, staggered joints, grain
-    wood: canvasTex(1024, 1024, (g, w, h) => {
-      const boards = 8, bw = w / boards;
-      for (let i = 0; i < boards; i++) {
-        let y = -r() * h;
-        while (y < h) {
-          const len = h * (0.35 + r() * 0.5), l = 52 + r() * 14;
-          g.fillStyle = `hsl(${26 + r() * 8}, ${38 + r() * 12}%, ${l}%)`; g.fillRect(i * bw, y, bw, len);
-          g.globalAlpha = 0.12;
-          for (let k = 0; k < 14; k++) { g.strokeStyle = r() < 0.5 ? '#5a3a20' : '#e8c9a0'; g.lineWidth = 1 + r() * 2; g.beginPath(); const x = i * bw + r() * bw; g.moveTo(x, y); g.bezierCurveTo(x + (r() - 0.5) * 10, y + len / 3, x + (r() - 0.5) * 10, y + len * 2 / 3, x + (r() - 0.5) * 6, y + len); g.stroke(); }
-          g.globalAlpha = 1; g.fillStyle = 'rgba(40,24,12,.55)'; g.fillRect(i * bw, y, bw, 2);
-          y += len;
-        }
-        g.fillStyle = 'rgba(40,24,12,.5)'; g.fillRect(i * bw, 0, 2, h);
-      }
-    }, { repeat: [1, 1] }),
-    // exposed red brick, 1 m wide by 0.5 m tall
-    brick: canvasTex(1024, 512, (g, w, h) => {
-      g.fillStyle = '#b9ab98'; g.fillRect(0, 0, w, h);
-      const bh = h / 7, bl = w / 4.4;
-      for (let row = 0; row < 7; row++) for (let x = -(row % 2) * bl / 2; x < w; x += bl) {
-        g.fillStyle = `hsl(${10 + r() * 10}, ${42 + r() * 18}%, ${30 + r() * 14}%)`;
-        g.fillRect(x + 4, row * bh + 4, bl - 8, bh - 8);
-        g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(x + 4, row * bh + 4, bl - 8, 4);
-      }
-    }, { repeat: [1, 1] }),
     // white subway tiles for the counter front
     tile: canvasTex(512, 512, (g, w, h) => {
       g.fillStyle = '#9aa0a3'; g.fillRect(0, 0, w, h);
@@ -66,16 +40,6 @@ function textures() {
         g.fillStyle = gr; g.fillRect(x + 3, row * th + 3, tl - 6, th - 6);
       }
     }, { repeat: [1, 1] }),
-    // white marble with grey veins
-    marble: canvasTex(1024, 512, (g, w, h) => {
-      g.fillStyle = '#efede8'; g.fillRect(0, 0, w, h);
-      for (let k = 0; k < 26; k++) {
-        g.strokeStyle = `rgba(110,110,115,${0.08 + r() * 0.22})`; g.lineWidth = 0.6 + r() * 2.4; g.beginPath();
-        let x = r() * w, y = r() * h; g.moveTo(x, y);
-        for (let s = 0; s < 6; s++) { x += (r() - 0.3) * 180; y += (r() - 0.5) * 90; g.lineTo(x, y); }
-        g.stroke();
-      }
-    }),
     // what you see through the glass: the footpath and the shops across the road, softly out of focus
     street: canvasTex(1024, 512, (g, w, h) => {
       const sky = g.createLinearGradient(0, 0, 0, h * 0.45); sky.addColorStop(0, '#9cc3dc'); sky.addColorStop(1, '#dfe8e6');
@@ -93,11 +57,23 @@ function textures() {
       for (let i = 0; i < 4; i++) { g.fillStyle = ['#c0392b', '#f1c40f', '#2c3e50', '#ecf0f1'][i]; g.fillRect(r() * w, h * (0.64 + r() * 0.1), 90, 34); } // traffic
       g.filter = 'none';
     }),
-    plaster: surface('painted_plaster_wall', 2, { color: '#efe3cf' }),
   };
   return T;
 }
 
+// photo-scanned materials (Poly Haven, CC0): rx × ry repeats across the surface
+const loader = new THREE.TextureLoader(), photoCache = new Map();
+function photo(name, rx, ry, { color = '#ffffff', roughness, normalScale = 1 } = {}) {
+  const tex = (m, srgb) => {
+    // one texture per repeat size (a clone made before the image arrives would never upload)
+    const key = `${name}_${m}_${rx.toFixed(2)}_${ry.toFixed(2)}`;
+    if (!photoCache.has(key)) { const t = loader.load(`tex/${name}_${m}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.repeat.set(rx, ry); if (srgb) t.colorSpace = THREE.SRGBColorSpace; photoCache.set(key, t); }
+    return photoCache.get(key);
+  };
+  const m = new THREE.MeshStandardMaterial({ map: tex('diff', true), normalMap: tex('nor_gl'), roughnessMap: tex('rough'), color, normalScale: new THREE.Vector2(normalScale, normalScale) });
+  if (roughness != null) m.roughness = roughness;
+  return m;
+}
 const lam = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o });
 function box(w, h, d, mat, x, y, z, grp, shadow = true) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z);
@@ -155,16 +131,16 @@ export function buildInterior(cafe, at) {
   const accent = ['#1E6B52', '#9C3D2E', '#2F4858', '#7A5C3E'][Math.floor(seed * 4)];
 
   /* shell: walls face inwards only, so the camera can look in from behind a wall */
-  const wood = tx.wood.clone(); wood.needsUpdate = true; wood.repeat.set(W / 2, D / 2);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ map: wood, roughness: 0.55 }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), photo('wood_floor', W / 2, D / 2, { color: '#f2dcc2' }));
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; grp.add(floor);
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), lam('#2d2f31', { roughness: 0.9 }));
   ceil.rotation.x = Math.PI / 2; ceil.position.y = H; ceil.castShadow = true; grp.add(ceil);
-  const wall = (w, mat, x, z, ry) => { const m = new THREE.Mesh(metres(new THREE.PlaneGeometry(w, H), w, H), mat); m.position.set(x, H / 2, z); m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true; grp.add(m); return m; };
-  const brick = new THREE.MeshStandardMaterial({ map: tx.brick, roughness: 0.92 });
-  const brickM = new THREE.Mesh(metres(new THREE.PlaneGeometry(D, H), D, H * 2), brick); brickM.position.set(-W / 2, H / 2, 0); brickM.rotation.y = Math.PI / 2; brickM.receiveShadow = true; brickM.castShadow = true; grp.add(brickM);
-  wall(W, tx.plaster, 0, -D / 2, 0);                 // back wall, behind the counter
-  wall(D, tx.plaster, W / 2, 0, -Math.PI / 2);       // right wall
+  const brick = photo('red_brick_03', D / 2, H / 2);
+  const brickM = new THREE.Mesh(new THREE.PlaneGeometry(D, H), brick); brickM.position.set(-W / 2, H / 2, 0); brickM.rotation.y = Math.PI / 2; brickM.receiveShadow = true; brickM.castShadow = true; grp.add(brickM);
+  const plasterIn = (w) => photo('plastered_wall_04', w / 2.5, H / 2.5, { color: '#f1e6d4' });
+  const wall2 = (w, mat, x, z, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, H), mat); m.position.set(x, H / 2, z); m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true; grp.add(m); return m; };
+  wall2(W, plasterIn(W), 0, -D / 2, 0);                 // back wall, behind the counter
+  wall2(D, plasterIn(D), W / 2, 0, -Math.PI / 2);       // right wall
   // a painted band along the back wall in the café's colour
   box(W, 1.0, 0.02, lam(accent, { roughness: 0.8 }), 0, 0.5, -D / 2 + 0.011, grp, false);
   // exposed ducts
@@ -196,7 +172,7 @@ export function buildInterior(cafe, at) {
   const darkWood = lam('#4a3324', { roughness: 0.6 });
   const counter = new THREE.Mesh(new THREE.BoxGeometry(cw, 1.05, 0.7), [darkWood, darkWood, darkWood, darkWood, new THREE.MeshStandardMaterial({ map: tile, roughness: 0.35 }), darkWood]);
   counter.position.set(cx, 0.525, cz); counter.castShadow = counter.receiveShadow = true; grp.add(counter);
-  const top = new THREE.Mesh(new THREE.BoxGeometry(cw + 0.12, 0.05, 0.82), new THREE.MeshStandardMaterial({ map: tx.marble, roughness: 0.25 }));
+  const top = new THREE.Mesh(new THREE.BoxGeometry(cw + 0.12, 0.05, 0.82), photo('marble_01', (cw + 0.12) / 1.5, 0.82 / 1.5, { roughness: 0.18 }));
   top.position.set(cx, 1.075, cz); top.castShadow = top.receiveShadow = true; grp.add(top);
   // espresso machine
   const chrome = lam('#d6d8da', { metalness: 1, roughness: 0.18 });
@@ -223,7 +199,7 @@ export function buildInterior(cafe, at) {
   box(0.32, 0.22, 0.04, lam('#111', { roughness: 0.3 }), cx + 2.25, 1.24, cz + 0.12, grp).rotation.x = -0.35;
   // back bar: cabinet, shelves of cups, jars and plants, and the chalk menu above
   box(W - 1.5, 0.9, 0.55, darkWood, -0.5, 0.45, -D / 2 + 0.3, grp);
-  box(W - 1.5, 0.04, 0.6, new THREE.MeshStandardMaterial({ map: tx.marble, roughness: 0.25 }), -0.5, 0.92, -D / 2 + 0.3, grp);
+  box(W - 1.5, 0.04, 0.6, photo('marble_01', (W - 1.5) / 1.5, 0.4, { roughness: 0.18 }), -0.5, 0.92, -D / 2 + 0.3, grp);
   const shelfWood = lam('#8a6142', { roughness: 0.55 });
   const cupM = lam('#f6f4ef', { roughness: 0.35 }), jarM = new THREE.MeshStandardMaterial({ color: '#d6e4e6', transparent: true, opacity: 0.45, roughness: 0.05 }), beanM = lam('#4a2a14');
   for (const y of [1.55, 2.0]) {
