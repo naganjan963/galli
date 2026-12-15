@@ -19,13 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Third-party material in this repository keeps its own licence:
-
-- public/humans/: Microsoft Rocketbox avatars and animations, MIT License
-  (see public/humans/LICENSE-Rocketbox.txt).
-- public/tex/: Poly Haven textures and sky, CC0.
-- public/areas/: map data © OpenStreetMap contributors, Open Database License
-  (ODbL), https://www.openstreetmap.org/copyright.
