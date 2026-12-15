@@ -124,6 +124,7 @@ const ROAD_STYLE = {
   residential: ['#9D979E', 0.04], living_street: ['#A29CA2', 0.04], service: ['#ABA5A8', 0.035], pedestrian: ['#D9C8A8', 0.06],
   footway: ['#DCCBAB', 0.06], path: ['#D4C29F', 0.06], steps: ['#D4C29F', 0.06]
 };
+const PATH_W = 2.4; // footpath width, as in street.js
 const DRIVE = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'unclassified']);
 const FACADE = facadeMaterials();
 const asphalt = surface('asphalt_02', 5);
@@ -253,6 +254,52 @@ const SOLAR_GEO = painted([
   [new THREE.BoxGeometry(0.05, 0.4, 0.05).translate(-0.95, 0.2, 0.8), '#8e9399'],
   [new THREE.BoxGeometry(0.05, 0.4, 0.05).translate(0.95, 0.2, 0.8), '#8e9399']
 ]);
+// the MS gate in a compound wall: a frame and vertical bars, painted dark (3 m wide, along +x)
+const GATE_GEO = painted([
+  [new THREE.BoxGeometry(3.0, 0.07, 0.06).translate(0, 1.45, 0), '#2F3336'],
+  [new THREE.BoxGeometry(3.0, 0.07, 0.06).translate(0, 0.12, 0), '#2F3336'],
+  [new THREE.BoxGeometry(3.0, 0.05, 0.05).translate(0, 0.8, 0), '#2F3336'],
+  ...Array.from({ length: 19 }, (_, i) => [new THREE.BoxGeometry(0.035, 1.36, 0.035).translate(-1.44 + i * 0.16, 0.78, 0), '#2F3336']),
+  [new THREE.BoxGeometry(0.03, 1.44, 0.07).translate(0, 0.78, 0), '#2F3336']
+]);
+// a clothes line on the terrace: two steel poles, a line, and the day's washing (along +x)
+const CLOTHES_GEO = painted([
+  [new THREE.CylinderGeometry(0.025, 0.025, 1.8, 5).translate(-1.6, 0.9, 0), '#8E9399'],
+  [new THREE.CylinderGeometry(0.025, 0.025, 1.8, 5).translate(1.6, 0.9, 0), '#8E9399'],
+  [new THREE.BoxGeometry(3.2, 0.012, 0.012).translate(0, 1.75, 0), '#d0d0d0'],
+  ...[['#C0392B', -1.15, 0.7, 0.55], ['#F1C40F', -0.55, 0.5, 0.75], ['#2E86C1', 0.05, 0.6, 0.6], ['#FFFFFF', 0.6, 0.45, 0.5], ['#8E44AD', 1.1, 0.5, 0.95]]
+    .map(([c, x, w, h]) => [new THREE.BoxGeometry(w, h, 0.02).translate(x, 1.75 - h / 2, 0), c])
+]);
+// a terracotta pot with a plant in it, as lines every Bengaluru terrace and balcony ledge
+const POT_GEO = painted([
+  [new THREE.CylinderGeometry(0.2, 0.14, 0.3, 8).translate(0, 0.15, 0), '#B5562F'],
+  [new THREE.IcosahedronGeometry(0.3, 0).translate(0, 0.5, 0), '#5E9B45']
+]);
+/** A hipped roof of Mangalore tiles over an oriented rectangle (centre, size, heading), with eaves. */
+function hipRoof(cx, y, cz, w, d, a, over = 0.45) {
+  const W = w / 2 + over, D = d / 2 + over, rise = Math.min(w, d) * 0.32, ridge = Math.max(0, W - D);
+  const ux = Math.cos(a), uz = -Math.sin(a), P = (p, h, q) => [cx + ux * p - uz * q, y + h, cz + uz * p + ux * q];
+  const A = P(-W, 0, -D), B = P(W, 0, -D), C = P(W, 0, D), E = P(-W, 0, D), R1 = P(-ridge, rise, 0), R2 = P(ridge, rise, 0);
+  const sl = Math.hypot(D, rise), sw = Math.hypot(W - ridge, rise);
+  const quads = [
+    { p: [A, R1, R2, B], uv: [[0, 0], [W - ridge, sl], [W + ridge, sl], [2 * W, 0]] },
+    { p: [C, R2, R1, E], uv: [[0, 0], [W - ridge, sl], [W + ridge, sl], [2 * W, 0]] },
+    { p: [B, R2, R2, C], uv: [[0, 0], [D, sw], [D, sw], [2 * D, 0]] },
+    { p: [E, R1, R1, A], uv: [[0, 0], [D, sw], [D, sw], [2 * D, 0]] }
+  ];
+  const g = quadsGeo(quads, new THREE.Color('#ffffff'));
+  // quadsGeo winds a,b,c / a,c,d: make sure the slopes face up and out (double-sided anyway)
+  return g;
+}
+/** Oriented size of a footprint along its first long edge: centre, w, d, heading. */
+function orientedBox(pts) {
+  let best = null;
+  for (let i = 0; i < pts.length; i++) { const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % pts.length], L = Math.hypot(bx - ax, bz - az); if (!best || L > best.L) best = { L, ux: (bx - ax) / L, uz: (bz - az) / L }; }
+  const { ux, uz } = best; let p0 = Infinity, p1 = -Infinity, q0 = Infinity, q1 = -Infinity;
+  for (const [x, z] of pts) { const p = x * ux + z * uz, q = -x * uz + z * ux; p0 = Math.min(p0, p); p1 = Math.max(p1, p); q0 = Math.min(q0, q); q1 = Math.max(q1, q); }
+  const pc = (p0 + p1) / 2, qc = (q0 + q1) / 2;
+  return { cx: pc * ux - qc * uz, cz: pc * uz + qc * ux, w: p1 - p0, d: q1 - q0, a: Math.atan2(-uz, ux) };
+}
 // a dish antenna on a short stand
 const DISH_GEO = painted([
   [new THREE.SphereGeometry(0.38, 14, 8, 0, Math.PI * 2, 0, 0.9).rotateX(-1.2).translate(0, 1.0, 0), '#ecebe7'],
@@ -289,21 +336,50 @@ function buildWorld() {
 
   // buildings: painted plaster with sunshades and grilles, shops at street level on busy roads,
   // glass on the tall tech-park blocks, a flat roof with a black water tank on most
-  const byStyle = { house: [], balcony: [], shop: [], office: [] }, roofs = [], tanks = [];
-  const plain = [], acs = [], solars = [], dishes = [];
+  const byStyle = { house: [], house2: [], balcony: [], shop: [], office: [] }, roofs = [], tanks = [];
+  const plain = [], acs = [], solars = [], dishes = [], tiles = [], gates = [], clothes = [], pots = [];
+  const WHITE = new THREE.Color('#F4F1EA');
+  /** The compound wall along a house's street side, with an MS gate (and gate pillars) in it. */
+  function compoundWall(b, seed, paint) {
+    for (const e of edgesOut(b.p)) {
+      if (e.L < 4.5) continue;
+      const mx = (e.ax + e.bx) / 2, mz = (e.az + e.bz) / 2;
+      const r = nearestRoad(mx, mz, rd => DRIVE.has(rd.t) || rd.t === 'living_street'); if (!r) continue;
+      const gap = r.d - (r.road.w / 2 + PATH_W); if (gap < 1.4 || gap > 7) continue;
+      // the edge must face the road: a step outward from it gets nearer the road
+      const r2 = nearestRoad(mx + e.nx, mz + e.nz, rd => rd === r.road); if (!r2 || r2.d > r.d - 0.8) continue;
+      const off = gap - 0.3, wx = e.nx * off, wz = e.nz * off;
+      const A = [e.ax + wx - e.ux * 0.2, e.az + wz - e.uz * 0.2], L = e.L + 0.4;
+      const at = t => [A[0] + e.ux * t, A[1] + e.uz * t];
+      let clear = true;
+      for (let t = 0; t <= L; t += 1) { const [x, z] = at(t); if (inBuilding(x, z) || (() => { const q = nearestRoad(x, z); return q && q.d < q.road.w / 2 + PATH_W; })()) { clear = false; break; } }
+      if (!clear) continue;
+      const a = Math.atan2(-e.uz, e.ux), gw = 3.0, g0 = Math.max(0.6, Math.min(L - gw - 0.6, L * (0.25 + hash(seed * 43) * 0.5) - gw / 2));
+      const seg = (t0, t1) => { if (t1 - t0 < 0.1) return; const [x, z] = at((t0 + t1) / 2); plain.push(boxQuads(x, 0, z, t1 - t0, 0.2, 1.3, a, paint)); const [x2, z2] = [x, z]; plain.push(boxQuads(x2, 1.3, z2, t1 - t0 + 0.06, 0.28, 0.06, a, WHITE)); };
+      seg(0, g0 - 0.2); seg(g0 + gw + 0.2, L);
+      for (const t of [g0 - 0.2, g0 + gw + 0.2]) { const [x, z] = at(t); plain.push(boxQuads(x, 0, z, 0.4, 0.4, 1.65, a, paint)); plain.push(boxQuads(x, 1.65, z, 0.5, 0.5, 0.1, a, WHITE)); }
+      const [gx, gz] = at(g0 + gw / 2); gates.push([gx, 0, gz, a]);
+      return; // one street side is enough
+    }
+  }
   function addBuilding(b, seed) {
     const paint = paintOf(seed), h = b.h, s = hash(seed * 1.7);
     const cx = (b.box[0] + b.box[2]) / 2, cz = (b.box[1] + b.box[3]) / 2;
     const tall = h >= 19;
-    const upper = tall && s < 0.75 ? 'office' : s < 0.22 ? 'balcony' : 'house';
+    const upper = tall && s < 0.75 ? 'office' : s < 0.22 ? 'balcony' : s < 0.5 ? 'house2' : 'house';
+    const tiled = b.tiled || (!b.filler && h <= 4.6 && !tall);
     const main = nearestRoad(cx, cz, rd => rd.w >= 9 && DRIVE.has(rd.t));
     const shopFront = !tall && h >= 5.5 && main && main.d < 22;
     // ground floor: a shop on a busy road, otherwise plain windows (never a balcony at street level)
     const groundStyle = shopFront ? 'shop' : upper === 'office' ? 'office' : 'house';
     const g0 = walls(b.p, 0, Math.min(STOREY, h), paint); if (g0) byStyle[groundStyle].push(g0);
     if (h > STOREY + 0.5) { const g = walls(b.p, STOREY, h, paint); if (g) byStyle[upper].push(g); }
-    const r = flatShape(b.p, h + 0.03); planarUV(r, 1); roofs.push(r);
     const area = (b.box[2] - b.box[0]) * (b.box[3] - b.box[1]);
+    if (!shopFront && !tall) compoundWall(b, seed, paint);
+    if (tiled) { // an older house: a hipped roof of red Mangalore tiles, no terrace
+      const o = orientedBox(b.p); if (o.w < 30 && o.d < 30) { tiles.push(hipRoof(o.cx, h > STOREY + 0.5 ? h : Math.min(h, STOREY), o.cz, o.w, o.d, o.a)); return; }
+    }
+    const r = flatShape(b.p, h + 0.03); planarUV(r, 1); roofs.push(r);
     // the parapet round the roof (glass towers get a slim one), and on most houses the stair room that opens onto the roof
     try { plain.push(parapet(b.p, h, tall ? 0.6 : 0.95, paint)); } catch {}
     if (!tall && area > 70 && hash(seed * 13.7) < 0.55) {
@@ -311,7 +387,16 @@ function buildWorld() {
       const sx = cx + (hash(seed * 17) - 0.5) * (b.box[2] - b.box[0]) * 0.35, sz = cz + (hash(seed * 19) - 0.5) * (b.box[3] - b.box[1]) * 0.35;
       const ux = Math.cos(a), uz = -Math.sin(a);
       if ([[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([p, q]) => pip(b.p, sx + ux * p * (w / 2 + 0.3) - uz * q * (d / 2 + 0.3), sz + uz * p * (w / 2 + 0.3) + ux * q * (d / 2 + 0.3))))
-        plain.push(boxQuads(sx, h, sz, w, d, 2.5, a, paint));
+      { plain.push(boxQuads(sx, h, sz, w, d, 2.5, a, paint)); if (hash(seed * 47) < 0.45) tiles.push(hipRoof(sx, h + 2.5, sz, w, d, a, 0.35)); }
+    }
+    // the terrace: a clothes line, and pots along the parapet
+    if (!tall && area > 60) {
+      const o = orientedBox(b.p), ux = Math.cos(o.a), uz = -Math.sin(o.a);
+      if (hash(seed * 53) < 0.35 && o.w > 5 && o.d > 3) { const q = (hash(seed * 59) - 0.5) * o.d * 0.4, x = o.cx - uz * q, z = o.cz + ux * q; if (pip(b.p, x, z)) clothes.push([x, h, z, o.a]); }
+      if (hash(seed * 61) < 0.45) for (let k = 0; k < 4; k++) {
+        const p = (k / 3 - 0.5) * (o.w - 1.4), q = o.d / 2 - 0.45, x = o.cx + ux * p - uz * q, z = o.cz + uz * p + ux * q;
+        if (pip(b.p, x, z) && hash(seed * 67 + k) < 0.75) pots.push([x, h, z, k]);
+      }
     }
     if (!tall && area > 60) {
       const k = hash(seed * 23.3);
@@ -359,7 +444,8 @@ function buildWorld() {
         for (const side of [1, -1]) {
           const s = hash(ax * 13.1 + az * 7.7 + d * side);
           if (s < 0.12) continue; // the odd gap reads as a plot or a gate
-          const wid = 9 + s * 4, dep = 10 + hash(s) * 6, setback = road.w / 2 + 2.2;
+          const main = road.w >= 9, yard = main ? 0 : 1.6 + hash(s * 9) * 1.6; // side-street houses stand back behind a compound wall
+          const wid = 9 + s * 4, dep = 10 + hash(s) * 6 - yard, setback = road.w / 2 + 2.2 + yard;
           const cx = ax + ux * d + nx * side * (setback + dep / 2), cz = az + uz * d + nz * side * (setback + dep / 2);
           if (!inside(cx, cz, 120)) continue;
           const corners = [[-wid / 2, -dep / 2], [wid / 2, -dep / 2], [wid / 2, dep / 2], [-wid / 2, dep / 2]]
@@ -368,8 +454,9 @@ function buildWorld() {
           if (probe.some(([x, z]) => inBuilding(x, z))) continue;
           if (probe.some(([x, z]) => { const r = nearestRoad(x, z); return r && r.d < r.road.w / 2 + 1.2; })) continue;
           if (MAP.parks.some(p => pip(p.p, cx, cz))) continue;
-          const h = 6.5 + Math.floor(hash(s * 3) * 3) * 3.3 + (road.w >= 10 ? 3.3 : 0);
-          const b = { p: corners, h, box: [Math.min(...corners.map(c => c[0])), Math.min(...corners.map(c => c[1])), Math.max(...corners.map(c => c[0])), Math.max(...corners.map(c => c[1]))], filler: true };
+          const old = !main && hash(s * 5) < 0.14; // an old single-storey house with a tiled roof
+          const h = old ? 3.2 : 6.5 + Math.floor(hash(s * 3) * 3) * 3.3 + (road.w >= 10 ? 3.3 : 0);
+          const b = { p: corners, h, tiled: old, box: [Math.min(...corners.map(c => c[0])), Math.min(...corners.map(c => c[1])), Math.max(...corners.map(c => c[0])), Math.max(...corners.map(c => c[1]))], filler: true };
           addToGrid(bGrid, b.box[0], b.box[1], b.box[2], b.box[3], b);
           addBuilding(b, s * 1000); filled++;
         }
@@ -389,7 +476,9 @@ function buildWorld() {
     list.forEach(([x, y, z, a], i) => { o.position.set(x, y, z); o.rotation.set(0, a, 0); o.scale.setScalar(scale); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
     im.castShadow = true; grp.add(im);
   };
-  things(AC_GEO, acs); things(SOLAR_GEO, solars); things(DISH_GEO, dishes);
+  things(AC_GEO, acs); things(SOLAR_GEO, solars); things(DISH_GEO, dishes); things(GATE_GEO, gates); things(CLOTHES_GEO, clothes); things(POT_GEO, pots);
+  if (tiles.length) { const tm = surface('mangalore_tile', 1.6); tm.side = THREE.DoubleSide; for (let i = 0; i < tiles.length; i += 800) { const m = new THREE.Mesh(mergeGeometries(tiles.slice(i, i + 800)), tm); m.castShadow = m.receiveShadow = true; grp.add(m); } }
+  console.info(`[galli] Bengaluru houses: ${tiles.length} tiled roofs, ${gates.length} gates, ${clothes.length} clothes lines, ${pots.length} pots`);
   console.info(`[galli] buildings: ${plain.length} parapets and stair rooms, ${acs.length} AC units, ${solars.length} solar heaters, ${dishes.length} dishes`);
   for (let i = 0; i < roofs.length; i += 800) { const m = new THREE.Mesh(mergeGeometries(roofs.slice(i, i + 800)), FACADE.roof); m.receiveShadow = true; m.castShadow = true; grp.add(m); }
   if (tanks.length) { // the black plastic water tank on nearly every Bengaluru roof

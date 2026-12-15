@@ -30,6 +30,7 @@ const PATTERNS = {
   wood_floor: (g, n) => { const cols = ['#C68B59', '#BA7F4F', '#CF9564', '#B47A4C']; for (let k = 0; k < 6; k++) { g.fillStyle = cols[k % 4]; g.fillRect(0, k * n / 6, n, n / 6); g.fillStyle = 'rgba(80,45,20,.35)'; g.fillRect(0, k * n / 6, n, 2); g.fillRect(((k * 37) % 6) * n / 6, k * n / 6, 2, n / 6); } },
   red_brick_03: (g, n) => { g.fillStyle = '#E4D6C4'; g.fillRect(0, 0, n, n); const h = n / 8; for (let r = 0; r < 8; r++) for (let c = -1; c < 4; c++) { g.fillStyle = ['#B9573A', '#C2623F', '#AE5034'][(r + c + 3) % 3]; g.fillRect(c * n / 4 + (r % 2) * n / 8 + 2, r * h + 2, n / 4 - 4, h - 4); } },
   marble_01: (g, n) => { g.fillStyle = '#F1EEE9'; g.fillRect(0, 0, n, n); g.strokeStyle = 'rgba(150,150,160,.25)'; g.lineWidth = 2; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(0, Math.random() * n); g.bezierCurveTo(n / 3, Math.random() * n, 2 * n / 3, Math.random() * n, n, Math.random() * n); g.stroke(); } },
+  mangalore_tile: (g, n) => { g.fillStyle = '#B4532F'; g.fillRect(0, 0, n, n); const rows = 8, cols = 6; for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const x = c * n / cols, y = r * n / rows; g.fillStyle = ['#C8643A', '#BF5C34', '#CE6C41'][(r * 7 + c * 3) % 3]; g.beginPath(); g.moveTo(x + 2, y); g.lineTo(x + n / cols - 2, y); g.lineTo(x + n / cols - 2, y + n / rows * 0.7); g.quadraticCurveTo(x + n / cols / 2, y + n / rows + 3, x + 2, y + n / rows * 0.7); g.closePath(); g.fill(); g.fillStyle = 'rgba(90,30,10,.35)'; g.fillRect(x, y + n / rows - 3, n / cols, 3); } },
   painted_metal_shutter: (g, n) => { g.fillStyle = '#9AA3AB'; g.fillRect(0, 0, n, n); g.fillStyle = 'rgba(40,50,60,.25)'; for (let y = 0; y < n; y += 10) g.fillRect(0, y, n, 3); }
 };
 const patternCache = new Map();
@@ -62,8 +63,9 @@ function facadeTexture(draw, plaster, extra = []) {
     g.clearRect(0, 0, PX, PX);
     g.fillStyle = '#F7F5F2'; g.fillRect(0, 0, PX, PX); // flat wall: the building's paint shows true
     r.fillStyle = '#ebebeb'; r.fillRect(0, 0, PX, PX);
-    // floor slab: a clean white band at each floor level
-    solid(g, r, 0, PX - 12, PX, 12, 'rgba(250,248,244,1)', '#e0e0e0');
+    // floor slab: a band in the accent shade at each floor level, a thin white line above it
+    accent(g, r, 0, PX - 14, PX, 14);
+    solid(g, r, 0, PX - 17, PX, 3, 'rgba(250,248,244,1)', '#e0e0e0');
     draw(g, r);
     // what lights up at night: the glass (dark, and not wall), not the frames, grilles or plaster
     const src = g.getImageData(0, 0, PX, PX).data, gl = glow.getContext('2d'), out = gl.createImageData(PX, PX);
@@ -82,6 +84,11 @@ function facadeTexture(draw, plaster, extra = []) {
   return { map: col.tex, roughnessMap: rough.tex, emissiveMap: glow.tex };
 }
 // cut a hole in the "paintable" alpha and fill it
+/** A band in the building's accent: a deeper shade of its own paint (as most Bengaluru houses do their slabs, frames and pillars). */
+function accent(g, r, x, y, w, h) {
+  g.save(); g.clearRect(x, y, w, h); g.globalAlpha = 0.8; g.fillStyle = '#ffffff'; g.fillRect(x, y, w, h); g.restore();
+  r.fillStyle = '#e0e0e0'; r.fillRect(x, y, w, h);
+}
 function solid(g, r, x, y, w, h, fill, roughness) {
   // alpha 0.9 = "not wall": the shader won't tint it with the building's paint
   g.save(); g.clearRect(x, y, w, h); g.globalAlpha = 0.9; g.fillStyle = fill; g.fillRect(x, y, w, h); g.restore();
@@ -93,12 +100,19 @@ function glass(g, r, x, y, w, h) {
   g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); // a painted glint across the pane
   g.fillStyle = 'rgba(255,255,255,.2)'; g.beginPath(); g.moveTo(x + w * 0.2, y); g.lineTo(x + w * 0.45, y); g.lineTo(x + w * 0.15, y + h); g.lineTo(x - w * 0.1, y + h); g.closePath(); g.fill(); g.restore();
 }
-function windowBay(g, r, { w = 1.6, h = 1.35, sill = 0.95, grille = false, chajja = true, frame = '#FFFFFF' }) {
+function windowBay(g, r, { w = 1.6, h = 1.35, sill = 0.95, grille = true, chajja = true, frame = '#FFFFFF', box = false }) {
   const x = m2p((CELL - w) / 2), W = m2p(w), H = m2p(h), y = PX - 10 - m2p(sill) - H;
+  if (box) accent(g, r, x - 18, y - 16, W + 36, H + 34); // the chunky "box elevation" frame newer houses wear
   solid(g, r, x - 5, y - 5, W + 10, H + 10, frame, '#a0a0a0');
   glass(g, r, x, y, W, H);
   solid(g, r, x + W / 2 - 2, y, 4, H, frame, '#a0a0a0'); // mullion
-  if (grille) { g.fillStyle = 'rgba(25,25,28,.92)'; for (let i = 1; i < 7; i++) g.fillRect(x + i * W / 7 - 1.5, y, 3, H); r.fillStyle = '#707070'; for (let i = 1; i < 7; i++) r.fillRect(x + i * W / 7 - 1.5, y, 3, H); }
+  if (grille) { // MS grille: plain verticals, two rails and a diamond in each half, painted dark green
+    g.save(); g.globalAlpha = 0.95; g.strokeStyle = '#2E4A3C'; g.lineWidth = 2.5;
+    for (let i = 1; i < 8; i++) { g.beginPath(); g.moveTo(x + i * W / 8, y); g.lineTo(x + i * W / 8, y + H); g.stroke(); }
+    for (const fy of [0.33, 0.66]) { g.beginPath(); g.moveTo(x, y + H * fy); g.lineTo(x + W, y + H * fy); g.stroke(); }
+    for (const fx of [0.25, 0.75]) { const cx = x + W * fx, cy = y + H / 2, dx = W * 0.16, dy = H * 0.15; g.beginPath(); g.moveTo(cx, cy - dy); g.lineTo(cx + dx, cy); g.lineTo(cx, cy + dy); g.lineTo(cx - dx, cy); g.closePath(); g.stroke(); }
+    g.restore();
+  }
   if (chajja) { // the concrete sunshade over every Indian window, and its shadow
     solid(g, r, x - 22, y - 30, W + 44, 12, 'rgba(250,248,244,1)', '#e0e0e0');
     g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(x - 22, y - 18, W + 44, 8); // its crisp shadow
@@ -126,7 +140,9 @@ export function facadeMaterials() {
       sh.fragmentShader = 'uniform float uLit;\nvarying vec3 vWPos;\n' + WEATHER_GLSL + sh.fragmentShader.replace('#include <color_fragment>',
         `#if defined( USE_COLOR ) && defined( USE_MAP )
   float wall = step( 0.95, sampledDiffuseColor.a );
+  float acc = step( 0.75, sampledDiffuseColor.a ) * ( 1.0 - wall ) * step( sampledDiffuseColor.a, 0.85 );
   diffuseColor.rgb *= mix( vec3( 1.0 ), vColor.rgb, wall );
+  diffuseColor.rgb *= mix( vec3( 1.0 ), vColor.rgb * vColor.rgb * 0.82, acc ); // the deeper shade
   // weathering: blotchy damp and sun-fade over the plaster, rain streaks down from each floor slab,
   // splash grime near the ground, and the dark painted plinth every house stands on
   float blot = vnoise( vWPos.xz * 0.35 + vWPos.y * 0.21 ) * 0.6 + vnoise( vWPos.xz * 1.7 + vWPos.y * 0.9 ) * 0.4;
@@ -150,11 +166,14 @@ export function facadeMaterials() {
   };
   return {
     house: make((g, r) => windowBay(g, r, {}), 0.45),
+    // a newer house: a wider window in an accent box frame, no grille showing (it's behind the glass)
+    house2: make((g, r) => windowBay(g, r, { w: 1.9, h: 1.45, grille: false, chajja: false, box: true }), 0.45),
     balcony: make((g, r) => {
       windowBay(g, r, { w: 0.9, h: 2.1, sill: 0.05, grille: false, frame: '#8a5a3c' }); // balcony door
       const y = PX - 10 - m2p(1.0);
       solid(g, r, 0, PX - 10 - 6, PX, 8, 'rgba(190,185,178,1)', '#d0d0d0'); // balcony slab edge
-      g.fillStyle = 'rgba(30,30,32,.95)'; g.fillRect(0, y, PX, 5); for (let x = 4; x < PX; x += 14) g.fillRect(x, y, 3, m2p(1.0) - 6); // railing
+      accent(g, r, 0, y - 2, PX, 7); // the parapet-style balcony: a painted top rail...
+      g.save(); g.globalAlpha = 0.95; g.fillStyle = '#3A3F44'; for (let x = 4; x < PX; x += 12) g.fillRect(x, y + 5, 3, m2p(1.0) - 12); g.restore(); // ...and steel balusters
     }, 0.5),
     shop: make((g, r) => { // rolling shutter or a lit shopfront, with a fascia above
       const fy = 18, bottom = PX - 4;
@@ -202,7 +221,7 @@ export function crownGeometry(seed = 1) {
     const a = rnd() * 6.28, rr = 1.3 + rnd() * 0.9;
     parts.push(new THREE.IcosahedronGeometry(1.25 + rnd() * 0.6, 1).translate(Math.cos(a) * rr, 4.8 + rnd() * 1.4, Math.sin(a) * rr));
   }
-  return mergeGeometries(parts.map(g => g.toNonIndexed()));
+  return mergeGeometries(parts.map(g => g.index ? g.toNonIndexed() : g));
 }
 export function trunkGeometry() {
   const parts = [new THREE.CylinderGeometry(0.18, 0.3, 4.4, 6).translate(0, 2.2, 0)];
