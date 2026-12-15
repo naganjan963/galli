@@ -227,26 +227,37 @@ export function buildInterior(cafe, at) {
   /* tables, chairs, laptops and cups */
   const tableM = lam('#9a6f4b', { roughness: 0.5 }), legM = lam('#1e1e1e', { metalness: 0.6, roughness: 0.4 }), seatM = lam('#6b4a33', { roughness: 0.6 });
   const solids = [[cx - cw / 2 - 0.1, cz - 0.45, cx + cw / 2 + 0.1, cz + 0.5], [-W / 2, -D / 2, W / 2 - 0.9, -D / 2 + 0.62]];
-  const seats = [], laptops = [];
+  const seats = [], laptops = [], tables = [];
   const chair = (x, z, face) => {
     const c = new THREE.Group(); c.position.set(x, 0, z); c.rotation.y = face; grp.add(c);
     box(0.44, 0.04, 0.42, seatM, 0, 0.46, 0, c);
     for (const [lx, lz] of [[-0.19, -0.18], [0.19, -0.18], [-0.19, 0.18], [0.19, 0.18]]) box(0.03, 0.46, 0.03, legM, lx, 0.23, lz, c);
     box(0.44, 0.42, 0.03, seatM, 0, 0.7, -0.2, c);
-    seats.push({ x: at.x + x, z: at.z + z, face });
+    seats.push({ x: at.x + x, z: at.z + z, face, table: tables.length, h: 0.46 });
   };
   for (const [x, z] of [[-3.6, 0.6], [-1.0, 0.6], [1.6, 0.6], [-3.6, 2.8], [-1.0, 2.8], [1.6, 2.8]]) {
+    tables.push({ x, z });
     box(0.8, 0.04, 0.8, tableM, x, 0.75, z, grp);
     cyl(0.04, 0.04, 0.73, legM, x, 0.37, z, grp, 8); cyl(0.25, 0.28, 0.03, legM, x, 0.015, z, grp, 20);
     chair(x - 0.62, z, Math.PI / 2); chair(x + 0.62, z, -Math.PI / 2);
     solids.push([x - 0.95, z - 0.5, x + 0.95, z + 0.5]);
-    const n = r();
-    if (n < 0.6) { const l = makeLaptop(r(), 0, 0.77); l.g.position.set(x - 0.05, 0.77, z); l.g.rotation.y = -Math.PI / 2; l.open(1); grp.add(l.g); laptops.push(l); }
-    if (n > 0.25) { cyl(0.04, 0.032, 0.09, cupM, x + 0.2, 0.815, z + 0.2, grp); cyl(0.075, 0.075, 0.01, cupM, x + 0.2, 0.775, z + 0.2, grp); }
+  }
+  // what's on a table goes in front of whoever sits there: a laptop if they're working, a cup either way
+  const things = new THREE.Group(); grp.add(things);
+  function furnish(seat, { laptop = false, cup = true } = {}) {
+    const lx = seat.x - at.x, lz = seat.z - at.z, fx = Math.sin(seat.face), fz = Math.cos(seat.face), sx = fz, sz = -fx;
+    if (seat.table == null) { // on the bench: the cup goes on the sill beside them
+      if (cup) { cyl(0.04, 0.032, 0.09, cupM, lx - fx * 0.05 + sx * 0.32, 0.495, lz + sz * 0.32, things); }
+      return;
+    }
+    if (laptop) { const l = makeLaptop(Math.random(), 0, 0.77); l.g.position.set(lx + fx * 0.36, 0.77, lz + fz * 0.36); l.g.rotation.y = seat.face; l.open(1); things.add(l.g); laptops.push(l); }
+    if (cup) { const cx2 = lx + fx * (laptop ? 0.3 : 0.38) + sx * (laptop ? 0.24 : 0.08), cz2 = lz + fz * (laptop ? 0.3 : 0.38) + sz * (laptop ? 0.24 : 0.08);
+      cyl(0.04, 0.032, 0.09, cupM, cx2, 0.815, cz2, things); cyl(0.075, 0.075, 0.01, cupM, cx2, 0.775, cz2, things); }
   }
   // a long bench of window seats along the brick wall
   box(0.5, 0.45, D - 3.2, lam('#3d4a3f', { roughness: 0.8 }), -W / 2 + 0.3, 0.225, 1.2, grp);
   solids.push([-W / 2, -1.6, -W / 2 + 0.6, 4.0]);
+  for (const z of [-1.0, 0.2, 1.6, 3.0]) seats.push({ x: at.x - W / 2 + 0.34, z: at.z + z, face: Math.PI / 2, table: null, h: 0.45 });
 
   /* plants and pictures */
   const leaves = leafMaterial();
@@ -277,7 +288,7 @@ export function buildInterior(cafe, at) {
     counterSpot: { x: at.x + cx - 1.1, z: at.z + cz - 0.75 },
     // pendant positions for the café's three real lights: over the counter and the two rows of tables
     lights: [[at.x - 0.6, H - 1.2, at.z + cz + 0.4, 14, 10], [at.x - 1.0, H - 1.1, at.z + 0.6, 12, 9], [at.x - 1.0, H - 1.1, at.z + 2.8, 12, 9]],
-    seats,
+    seats, tables, furnish,
     /** can't walk here (walls, counter, tables, plants)? */
     solid(x, z) {
       const [lx, lz] = L(x, z), m = 0.3;

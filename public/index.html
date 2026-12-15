@@ -30,6 +30,13 @@
 </header>
 
 <canvas id="minimap" width="360" height="360" aria-label="Map"></canvas>
+<div id="bigmap" class="bigmap" hidden>
+  <canvas id="bigCanvas" aria-label="Map of the area"></canvas>
+  <div class="bm-top"><b>Map</b><small>Drag to move · scroll to zoom · tap a café</small><button id="bigClose" class="bm-btn" aria-label="Close map">✕</button></div>
+  <div class="bm-zoom"><button id="bigIn" class="bm-btn" aria-label="Zoom in">+</button><button id="bigOut" class="bm-btn" aria-label="Zoom out">−</button><button id="bigMe" class="bm-btn" aria-label="Back to me">◎</button></div>
+  <div class="bm-key"><span><i style="background:#C5221F"></i>Café, people working</span><span><i style="background:#E37400"></i>Food</span><span><i style="background:#1A73E8"></i>Shops</span><span><i style="background:#D93876"></i>PGs &amp; hotels</span><span><i style="background:#D93025"></i>Health</span><span><i style="background:#4285F4"></i>You</span></div>
+  <div class="bm-credit">Map data © OpenStreetMap contributors</div>
+</div>
 <div id="street" class="hud"></div>
 <div id="hint" class="hud">
   <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</span>
@@ -37,6 +44,7 @@
   <span>drag to look</span>
   <span><kbd>E</kbd> say hi</span>
   <span>click a ☕ pin</span>
+  <span><kbd>N</kbd> map</span>
   <span><kbd>M</kbd> areas</span>
 </div>
 <div id="prompt" class="hud" hidden></div>

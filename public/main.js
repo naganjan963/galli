@@ -10,6 +10,7 @@ import { connect } from './db.js';
 import { AVATARS, LOOKS, LOCALS, createHuman, preload, thumbUrl, setPhoneNight } from './humans.js';
 import { makeLaptop, setLaptopNight } from './laptop.js';
 import { buildInterior } from './interior.js';
+import { createMap } from './map2d.js';
 
 const $ = s => document.querySelector(s);
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1012,6 +1013,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyQ' && doorCafe) enterCafe(doorCafe);
   if (e.code === 'KeyF') { e.preventDefault(); openFind(); }
   if (e.code === 'KeyM') { e.preventDefault(); openAreas(); }
+  if (e.code === 'KeyN') { e.preventDefault(); $('#bigmap').hidden ? openBigMap() : ($('#bigmap').hidden = true); }
   if (e.code === 'Escape') closeSheets();
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -1086,7 +1088,7 @@ function stepPlayer(dt) {
     else me.speed *= 0.5;
   }
   if (player) { player.position.set(me.x, groundY(me.x, me.z), me.z); player.rotation.y = me.yaw; }
-  if (indoor && indoor.room.outside(me.x, me.z)) leaveCafe();
+  if (indoor && (indoor.room.outside(me.x, me.z) || Math.hypot(me.x - ROOM_AT.x, me.z - ROOM_AT.z) > 40)) leaveCafe(); // (or sent off somewhere else)
 }
 const camTarget = new THREE.Vector3(), want = new THREE.Vector3();
 function stepCamera(dt) {
@@ -1158,6 +1160,7 @@ function enterCafe(c) {
   if (c.label) c.label.el.hidden = true;
   $('#minimap').hidden = true; $('#street').innerHTML = `${esc(c.n)}<small>inside</small>`; lastStreet = null;
   addBarista(room);
+  if (!room.crowd) fillRoom(room, c);
   updateNearest();
   toast(`☕ You're inside ${c.n}. Walk back out through the door to leave.`);
 }
@@ -1171,6 +1174,52 @@ async function addBarista(room) {
     h.root.position.set(room.counterSpot.x - ROOM_AT.x, 0, room.counterSpot.z - ROOM_AT.z); h.root.rotation.y = 0;
     room.group.add(h.root); barista = { h, room };
   } catch { /* no barista: the room still works */ }
+}
+/* People inside: whoever has checked in here works at a laptop; the rest are just out for coffee,
+   in twos talking, or on their own with a phone or a drink, the way a café actually is */
+function fillRoom(room, c) {
+  room.crowd = [];
+  const rnd = (() => { let k = hash(c.id + 'crowd') * 2147483646 + 1; return () => (k = (k * 16807) % 2147483647) / 2147483647; })();
+  const tableSeats = room.seats.filter(s => s.table != null), bench = room.seats.filter(s => s.table == null);
+  const free = new Set(room.seats);
+  const plan = [];
+  // checked-in people first, one per table, at a laptop
+  const here = c.here.filter(ck => ck.user_id !== db.user()?.id).slice(0, room.tables.length); // (you walk in as yourself)
+  here.forEach((ck, i) => { const s = tableSeats[i * 2 + (i % 2)]; plan.push({ seat: s, avatar: ck.profile?.avatar, kind: 'work' }); free.delete(s); });
+  // the other tables: a pair chatting, someone alone on a phone, a laptop or two, or empty
+  for (let t = 0; t < room.tables.length; t++) {
+    const pair = tableSeats.filter(s => s.table === t && free.has(s)); if (pair.length < 2) continue;
+    const r = rnd();
+    if (r < 0.38) pair.forEach(s => { plan.push({ seat: s, kind: 'chat' }); free.delete(s); });
+    else if (r < 0.58) { plan.push({ seat: pair[0], kind: 'phone' }); free.delete(pair[0]); }
+    else if (r < 0.78) { plan.push({ seat: pair[1], kind: 'work' }); free.delete(pair[1]); }
+  }
+  bench.forEach(s => { const r = rnd(); if (r < 0.5) { plan.push({ seat: s, kind: r < 0.25 ? 'phone' : 'sip' }); free.delete(s); } });
+  const ids = [...LOCALS.m, ...LOCALS.f];
+  plan.forEach((p, i) => {
+    room.furnish(p.seat, { laptop: p.kind === 'work', cup: p.kind !== 'work' || rnd() < 0.7 });
+    const id = p.avatar && AVATARS[p.avatar] ? p.avatar : ids[Math.floor(rnd() * ids.length)], look = 1 + Math.floor(rnd() * (LOOKS - 1));
+    const who = { kind: p.kind, seat: p.seat, h: null, next: 2 + rnd() * 6 };
+    room.crowd.push(who);
+    createHuman(id, look).then(h => {
+      who.h = h;
+      const fx = Math.sin(p.seat.face), fz = Math.cos(p.seat.face);
+      h.root.position.set(p.seat.x - ROOM_AT.x - fx * 0.06, 0, p.seat.z - ROOM_AT.z - fz * 0.06); h.root.rotation.y = p.seat.face;
+      h.setSit(1, p.kind === 'work' ? 0.18 : p.kind === 'chat' ? 0.06 : 0.1, p.seat.h);
+      h.setPhone(p.kind === 'phone');
+      room.group.add(h.root);
+    }).catch(() => {});
+  });
+}
+function stepCrowd(dt) {
+  if (!indoor?.room.crowd) return;
+  for (const w of indoor.room.crowd) {
+    if (!w.h) continue;
+    w.h.setSpeed(0, dt); w.h.update(dt);
+    if (REDUCED || (w.next -= dt) > 0) continue;
+    w.next = w.kind === 'chat' ? 2.5 + Math.random() * 4 : 7 + Math.random() * 10;
+    if (!w.h.busy && w.kind !== 'phone') w.h.gesture(w.kind === 'chat' ? (Math.random() < 0.8 ? 'talk' : 'look') : 'look');
+  }
 }
 function leaveCafe() {
   if (!indoor) return;
@@ -1197,7 +1246,7 @@ function updateStreet() {
 }
 
 /* ---------- sheets ---------- */
-const SHEETS = ['#card', '#find', '#join', '#areas', '#cafe', '#checkin'];
+const SHEETS = ['#card', '#find', '#join', '#areas', '#cafe', '#checkin', '#bigmap'];
 function closeSheets() { SHEETS.forEach(s => $(s).hidden = true); }
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheets));
 let toastT;
@@ -1252,6 +1301,7 @@ $('#findQ').addEventListener('input', e => renderFind(e.target.value));
 $('#findList').addEventListener('click', e => { const li = e.target.closest('li[data-c]'); if (li) openCafe(cafes.find(c => c.id === li.dataset.c)); });
 
 function walkTo(x, z, lookX, lookZ) {
+  if (indoor) leaveCafe(); // anywhere you're sent is out on the street
   const r = nearestRoad(x, z, rd => rd.w >= 4);
   let px = x, pz = z;
   if (r) { const L = Math.hypot(x - r.x, z - r.z) || 1; px = r.x + (x - r.x) / L * Math.min(L, r.road.w / 2 + 1.2); pz = r.z + (z - r.z) / L * Math.min(L, r.road.w / 2 + 1.2); }
@@ -1347,7 +1397,8 @@ $('#checkinForm').addEventListener('submit', async e => {
     await db.checkIn({ area: area.id, cafe_id: c.id, cafe_name: c.n, topic: f.topic.value, open_to_chat: f.open_to_chat.checked, hours: +f.hours.value });
     closeSheets();
     await loadPeople();
-    walkTo(c.x + Math.sin(c.face ?? 0) * 5, c.z + Math.cos(c.face ?? 0) * 5, c.x, c.z);
+    if (indoor && indoor.cafe.id === c.id) indoor.room.setWho(c.here.map(ck => ck.profile || {})); // already here: stay inside
+    else walkTo(c.x + Math.sin(c.face ?? 0) * 5, c.z + Math.cos(c.face ?? 0) * 5, c.x, c.z);
     toast(db.mode === 'demo' ? `Checked in at ${c.n} (this device only until Supabase is connected).` : `You're working from ${c.n}. Anyone in ${area.name} can see you there.`);
   } catch (err) { toast(err.message); }
   btn.disabled = false;
@@ -1428,50 +1479,57 @@ function setLoginButton() {
   else b.textContent = 'Make a profile';
 }
 
-/* ---------- minimap ---------- */
+/* ---------- minimap, and the big map it opens ---------- */
 const mini = $('#minimap'), mctx = mini.getContext('2d');
-const base = document.createElement('canvas'); base.width = base.height = 1400;
-function drawMiniBase() {
-  const b = base.getContext('2d'), S = 1400 / (LIMIT * 2 + 80), O = LIMIT + 40;
-  b.fillStyle = '#EDE1D0'; b.fillRect(0, 0, 1400, 1400);
-  const poly = (pts) => { b.beginPath(); pts.forEach(([x, z], i) => b[i ? 'lineTo' : 'moveTo']((x + O) * S, (z + O) * S)); b.fill(); };
-  b.fillStyle = '#BCD3A2'; MAP.parks.forEach(p => poly(p.p));
-  b.fillStyle = '#A9CBD4'; (MAP.water || []).forEach(p => poly(p.p));
-  b.fillStyle = '#DCC9B3'; MAP.buildings.forEach(bl => poly(bl.p));
-  b.lineCap = b.lineJoin = 'round';
-  for (const r of MAP.roads) {
-    if (r.w < 4) continue;
-    b.strokeStyle = r.w >= 10 ? '#FFFFFF' : '#FAF5EC'; b.lineWidth = r.w * S * 1.1;
-    b.beginPath(); r.p.forEach(([x, z], i) => b[i ? 'lineTo' : 'moveTo']((x + O) * S, (z + O) * S)); b.stroke();
-  }
-  base.S = S; base.O = O;
-}
+let flat = null;
+function drawMiniBase() { flat = createMap(MAP, LIMIT); flat.drawBase(); bigView = null; }
+const mapPeople = () => people.filter(p => !p.isMe && !p.checkin).map(p => ({ x: p.root.position.x, z: p.root.position.z, color: p.example ? '#E9B872' : '#E8743B' }));
 function drawMini() {
-  if (!base.S) return;
-  const W = mini.width, view = 220, S = base.S, O = base.O, px = (me.x + O) * S, pz = (me.z + O) * S, span = view * S;
-  mctx.save(); mctx.clearRect(0, 0, W, W);
-  mctx.drawImage(base, px - span / 2, pz - span / 2, span, span, 0, 0, W, W);
-  const k = W / view;
-  for (const p of people) {
-    if (p.checkin && !p.isMe) continue;
-    const x = W / 2 + (p.root.position.x - me.x) * k, y = W / 2 + (p.root.position.z - me.z) * k;
-    if (x < 0 || y < 0 || x > W || y > W) continue;
-    mctx.fillStyle = p.isMe ? '#1F8A7A' : (p.example ? '#E9B872' : '#E8743B'); mctx.beginPath(); mctx.arc(x, y, 7, 0, 7); mctx.fill();
-    mctx.strokeStyle = '#fff'; mctx.lineWidth = 2.5; mctx.stroke();
-  }
-  mctx.font = '800 15px system-ui, sans-serif'; mctx.textAlign = 'center'; mctx.textBaseline = 'middle';
-  for (const c of cafes) {
-    const x = W / 2 + (c.x - me.x) * k, y = W / 2 + (c.z - me.z) * k;
-    if (x < -10 || y < -10 || x > W + 10 || y > W + 10) continue;
-    const n = c.here.length, r = n ? 11 + Math.min(n, 8) : 6;
-    mctx.fillStyle = n >= 4 ? '#B23A2E' : n ? '#3E2723' : 'rgba(62,39,35,.45)'; mctx.beginPath(); mctx.arc(x, y, r, 0, 7); mctx.fill();
-    mctx.strokeStyle = '#fff'; mctx.lineWidth = 2.5; mctx.stroke();
-    if (n) { mctx.fillStyle = '#FFD43B'; mctx.fillText(n, x, y + 1); }
-  }
-  mctx.translate(W / 2, W / 2); mctx.rotate(-me.yaw);
-  mctx.fillStyle = '#1F8A7A'; mctx.beginPath(); mctx.moveTo(0, 13); mctx.lineTo(9, -9); mctx.lineTo(0, -4); mctx.lineTo(-9, -9); mctx.closePath(); mctx.fill();
-  mctx.restore();
+  if (!flat || mini.hidden) return;
+  flat.render(mctx, 180, 180, me.x, me.z, 0.85, { me, cafes, people: mapPeople(), dpr: mini.width / 180 });
+  if (!$('#bigmap').hidden) drawBig();
 }
+// the big map: drag to move, wheel or +/− to zoom, tap a café to open it
+const bigC = $('#bigCanvas'), bctx = bigC.getContext('2d');
+let bigView = null, bigDrag = null;
+function openBigMap() {
+  if (indoor) return;
+  closeSheets(); $('#bigmap').hidden = false;
+  bigView = { x: me.x, z: me.z, mpp: 0.6 }; sizeBig(); drawBig();
+}
+function sizeBig() { const r = bigC.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); bigC.width = Math.round(r.width * d); bigC.height = Math.round(r.height * d); bigC.dpr = d; }
+let bigT = 0;
+function drawBig() {
+  if (!flat || !bigView) return;
+  const now = performance.now(); if (now - bigT < 60 && !bigDrag) return; bigT = now; // a few times a second is plenty
+  const w = bigC.width / bigC.dpr, h = bigC.height / bigC.dpr;
+  flat.render(bctx, w, h, bigView.x, bigView.z, bigView.mpp, { me, cafes, people: mapPeople(), dpr: bigC.dpr, big: true });
+}
+const zoomBig = (f, ax, az) => {
+  const m = Math.max(0.12, Math.min(2.2, bigView.mpp * f)), k = m / bigView.mpp;
+  if (ax != null) { bigView.x = ax + (bigView.x - ax) * k; bigView.z = az + (bigView.z - az) * k; }
+  bigView.mpp = m; bigT = 0; drawBig();
+};
+const bigAt = e => { const r = bigC.getBoundingClientRect(); return [bigView.x + (e.clientX - r.left - r.width / 2) * bigView.mpp, bigView.z + (e.clientY - r.top - r.height / 2) * bigView.mpp]; };
+bigC.addEventListener('pointerdown', e => { bigDrag = { x: e.clientX, y: e.clientY, vx: bigView.x, vz: bigView.z, moved: 0 }; bigC.setPointerCapture(e.pointerId); });
+bigC.addEventListener('pointermove', e => {
+  if (!bigDrag) return;
+  bigDrag.moved = Math.max(bigDrag.moved, Math.hypot(e.clientX - bigDrag.x, e.clientY - bigDrag.y));
+  bigView.x = bigDrag.vx - (e.clientX - bigDrag.x) * bigView.mpp; bigView.z = bigDrag.vz - (e.clientY - bigDrag.y) * bigView.mpp; drawBig();
+});
+bigC.addEventListener('pointerup', e => {
+  const tap = bigDrag && bigDrag.moved < 5; bigDrag = null;
+  if (!tap) return;
+  const [x, z] = bigAt(e), hit = cafes.map(c => [Math.hypot(c.x - x, c.z - (z + 10 * bigView.mpp)), c]).filter(([d]) => d < 16 * bigView.mpp).sort((a, b) => a[0] - b[0])[0];
+  if (hit) { $('#bigmap').hidden = true; openCafe(hit[1]); }
+});
+bigC.addEventListener('wheel', e => { e.preventDefault(); const [x, z] = bigAt(e); zoomBig(Math.exp(e.deltaY * 0.0015), x, z); }, { passive: false });
+$('#bigIn').addEventListener('click', () => zoomBig(0.7));
+$('#bigOut').addEventListener('click', () => zoomBig(1.4));
+$('#bigMe').addEventListener('click', () => { bigView.x = me.x; bigView.z = me.z; bigT = 0; drawBig(); });
+$('#bigClose').addEventListener('click', () => { $('#bigmap').hidden = true; });
+addEventListener('resize', () => { if (!$('#bigmap').hidden) { sizeBig(); bigT = 0; drawBig(); } });
+mini.addEventListener('click', openBigMap);
 
 function stepPeople(dt) {
   const now = Date.now();
@@ -1525,6 +1583,7 @@ function frame() {
   if (started) stepPlayer(dt); else { camYaw += dt * 0.06; if (player) { player.position.set(me.x, groundY(me.x, me.z), me.z); player.rotation.y = me.yaw; } }
   if (playerHuman) { playerHuman.setSpeed(me.speed, dt); playerHuman.update(dt); }
   if (barista && indoor) { barista.h.setSpeed(0, dt); barista.h.update(dt); }
+  stepCrowd(dt);
   stepPeople(dt);
   if (showingExamples && (visitorT -= dt) < 0) { visitorT = 35 + Math.random() * 40; spawnVisitor(); }
   if (street) {
@@ -1559,4 +1618,4 @@ requestAnimationFrame(frame);
   if (db.mode === 'supabase' && db.user() && !myProfile) { started = true; $('#intro').classList.add('gone'); openJoin(); }
 })();
 addEventListener('hashchange', () => { const id = location.hash.slice(1); if (area && id !== area.id && AREAS.some(a => a.id === id)) goTo(id); });
-window.__galli = { me, get map() { return MAP; }, mkRoute: pts => mkRoute(pts), routeAt: (r, s) => routeAt(r, s), get people() { return people; }, get area() { return area; }, get db() { return db; }, get street() { return street; }, snap() { snapCam = true; }, camera, renderer, freeCam: false, set camYaw(v) { camYaw = v; }, spawnVisitor: () => spawnVisitor(), addWalker: (c, cm, o) => addWalker(c, cm, o), get cafes() { return cafes; }, stepPeople: dt => stepPeople(dt), trafficClear: (r, c, sp) => trafficClear(r, c, sp), crossingsOf: r => crossingsOf(r), get visitorT() { return visitorT; }, get showingExamples() { return showingExamples; } };
+window.__galli = { me, get indoor() { return indoor; }, get map() { return MAP; }, mkRoute: pts => mkRoute(pts), routeAt: (r, s) => routeAt(r, s), get people() { return people; }, get area() { return area; }, get db() { return db; }, get street() { return street; }, snap() { snapCam = true; }, camera, renderer, freeCam: false, set camYaw(v) { camYaw = v; }, spawnVisitor: () => spawnVisitor(), addWalker: (c, cm, o) => addWalker(c, cm, o), get cafes() { return cafes; }, stepPeople: dt => stepPeople(dt), trafficClear: (r, c, sp) => trafficClear(r, c, sp), crossingsOf: r => crossingsOf(r), get visitorT() { return visitorT; }, get showingExamples() { return showingExamples; } };
