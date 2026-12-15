@@ -1,0 +1,6 @@
+# downloaded source data (OpenStreetMap extracts, Rocketbox originals): 1.2 GB, rebuilt by tools/
+raw/
+# Netlify CLI's local link to the site
+.netlify/
+__pycache__/
+.DS_Store

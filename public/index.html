@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>galli</title>
+<meta name="description" content="See which Bengaluru cafés people are working from right now, and pull up a chair.">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="scene" tabindex="0" aria-label="3D street view"></canvas>
+<div id="labels"></div>
+
+<header class="hud top">
+  <div class="left">
+    <div class="brand"><span class="logo">galli</span><span id="mode" class="mode">…</span></div>
+    <button id="areaBtn" class="pill area-pill"><span id="areaName">Loading</span> <span class="chev">▾</span> <small id="count"></small></button>
+  </div>
+  <div class="actions">
+    <button id="findBtn" class="pill">☕ Cafés <kbd>F</kbd></button>
+    <button id="checkinBtn" class="pill solid">I'm working here</button>
+    <button id="joinBtn" class="pill">Log in</button>
+  </div>
+</header>
+
+<canvas id="minimap" width="360" height="360" aria-label="Map"></canvas>
+<div id="street" class="hud"></div>
+<div id="hint" class="hud">
+  <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</span>
+  <span><kbd>Shift</kbd> jog</span>
+  <span>drag to look</span>
+  <span><kbd>E</kbd> say hi</span>
+  <span>click a ☕ pin</span>
+  <span><kbd>M</kbd> areas</span>
+</div>
+<div id="prompt" class="hud" hidden></div>
+<div id="stick" aria-hidden="true"><div id="knob"></div></div>
+<div id="toast" role="status" hidden></div>
+<div id="loading" hidden></div>
+<div id="credit">Map © OpenStreetMap contributors · People: Microsoft Rocketbox (MIT) · <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></div>
+
+<section id="card" class="sheet" hidden>
+  <button class="close" data-close aria-label="Close">×</button>
+  <div id="cEx" class="ex-banner" hidden><b>EXAMPLE</b> Not a real person. Made up to show how a busy café looks.</div>
+  <div class="card-head"><img id="cPic" class="pic" alt=""><div><h2 id="cName"></h2><p id="cRole"></p></div></div>
+  <p class="note" id="cNote"></p>
+  <p class="where" id="cWhere"></p>
+  <button class="pill solid wide" id="hiBtn">Say hi 👋</button>
+</section>
+
+<section id="find" class="sheet" hidden>
+  <button class="close" data-close aria-label="Close">×</button>
+  <h2>Who's working where, right now</h2>
+  <p class="sub" id="findSub"></p>
+  <input id="findQ" placeholder="Search café, company, topic, name" autocomplete="off">
+  <ul id="findList"></ul>
+</section>
+
+<section id="cafe" class="sheet" hidden>
+  <button class="close" data-close aria-label="Close">×</button>
+  <h2 id="kName"></h2>
+  <p class="sub" id="kMeta"></p>
+  <div id="kStats" class="stats"></div>
+  <div id="kTopics"></div>
+  <ul id="kPeople"></ul>
+  <p class="lbl" id="kComingH" hidden>On the way</p>
+  <ul id="kComing"></ul>
+  <div id="kEta" class="eta-pick" hidden>
+    <p>When will you get there? The table sees your name until about 15 minutes after that, or until you check in.</p>
+    <div><button class="pill ghost" data-eta="5">5 min</button><button class="pill ghost" data-eta="10">10 min</button><button class="pill ghost" data-eta="20">20 min</button><button class="pill ghost" data-eta="30">30 min</button></div>
+  </div>
+  <div class="row-btns spread three"><button class="pill" id="kWalk">Walk there</button><button class="pill ghost otw-btn" id="kComingBtn">On my way</button><button class="pill solid" id="kJoin">I'm working here</button></div>
+</section>
+
+<section id="checkin" class="sheet" hidden>
+  <button class="close" data-close aria-label="Close">×</button>
+  <h2>I'm working from…</h2>
+  <p class="sub" id="ckSub">Your check-in ends by itself, so café counts are always right now.</p>
+  <form id="checkinForm">
+    <label>Café<select name="cafe" id="ckCafe" required></select></label>
+    <span class="lbl">For about</span>
+    <div class="seg" id="ckHours">
+      <label><input type="radio" name="hours" value="1">1 h</label>
+      <label><input type="radio" name="hours" value="2" checked>2 h</label>
+      <label><input type="radio" name="hours" value="3">3 h</label>
+      <label><input type="radio" name="hours" value="4">4 h</label>
+    </div>
+    <label>Table topic<input name="topic" maxlength="80" placeholder="What you're building, or happy to argue about"></label>
+    <label class="check"><input type="checkbox" name="open_to_chat" checked> Happy to be interrupted</label>
+    <button class="pill solid wide" id="ckSave">Check in</button>
+    <div class="row-btns"><button type="button" id="ckOut" class="link" hidden>I've left</button></div>
+  </form>
+</section>
+
+<section id="areas" class="sheet" hidden>
+  <button class="close" data-close aria-label="Close">×</button>
+  <h2>Bengaluru</h2>
+  <p class="sub">Pick a neighbourhood. More cities come from the same map tool.</p>
+  <ul id="areaList"></ul>
+</section>
+
+<section id="join" class="sheet" hidden>
+  <button class="close" data-close aria-label="Close">×</button>
+  <div id="loginView">
+    <h2>Log in</h2>
+    <p class="sub">So people can find you on the map and wave back.</p>
+    <button type="button" id="linkedinBtn" class="pill wide li" hidden>Continue with LinkedIn</button>
+    <button type="button" id="googleBtn" class="pill wide ghost">Continue with Google</button>
+    <div class="or"><span>or</span></div>
+    <form id="loginForm">
+      <input name="email" type="email" required placeholder="you@email.com" autocomplete="email">
+      <button class="pill solid wide">Email me a login link</button>
+    </form>
+    <p id="loginMsg" class="sub"></p>
+    <p class="sub">Your profile and check-ins are public. <a href="privacy.html" target="_blank" rel="noopener">How galli uses your data</a></p>
+  </div>
+  <div id="profileView">
+    <h2 id="joinTitle">Put yourself on the map</h2>
+    <p class="sub" id="demoNote">Demo mode: saved on this device only until Supabase is connected.</p>
+    <form id="joinForm">
+      <span class="lbl">How you look</span>
+      <div class="avatars" id="avatars"></div>
+      <label>Name<input name="name" required maxlength="40" autocomplete="name"></label>
+      <div class="two">
+        <label>What you do<input name="role" maxlength="50" placeholder="Product Designer"></label>
+        <label>Where<input name="company" maxlength="50" placeholder="Company or 'Freelance'"></label>
+      </div>
+      <label>A short note<input name="note" maxlength="60" placeholder="Up for coffee this week"></label>
+      <div class="two">
+        <label>LinkedIn<input name="linkedin" maxlength="200" placeholder="linkedin.com/in/…"></label>
+        <label>X<input name="x_handle" maxlength="16" placeholder="@handle"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="open_to_work"> Open to work</label>
+      <button id="saveBtn" class="pill solid wide">Stand here</button>
+      <div class="row-btns"><button type="button" id="removeBtn" class="link" hidden>Remove me from the map</button><button type="button" id="logoutBtn" class="link" hidden>Log out</button></div>
+    </form>
+  </div>
+</section>
+
+<div id="intro">
+  <div class="intro-in">
+    <p class="kicker">Work from a café. Not alone.</p>
+    <h1>galli</h1>
+    <p class="lede">See which cafés in east Bengaluru people are working from <em>right now</em>, what each table is talking about, and walk over to pull up a chair.</p>
+    <p class="vs-h">Not another people directory</p>
+    <table class="vs">
+      <thead><tr><th></th><th>People of Bengaluru</th><th>galli</th></tr></thead>
+      <tbody>
+        <tr><th>You find</th><td>People who've signed up</td><td><b>Cafés with people working there now</b></td></tr>
+        <tr><th>It lasts</th><td>A profile stays up</td><td><b>A check-in ends in a few hours</b>, so "6 working" means six people today</td></tr>
+        <tr><th>You choose by</th><td>Who someone is</td><td><b>Who's at the table</b>: which companies, what they're talking about</td></tr>
+        <tr><th>Then you</th><td>Say hi on the map</td><td><b>Walk over and pull up a chair</b></td></tr>
+        <tr><th>Where</th><td>Koramangala, HSR, Whitefield</td><td>AECS Layout, Marathahalli, Brookefield, Whitefield, on their real streets</td></tr>
+      </tbody>
+    </table>
+    <p class="vs-note">galli isn't connected to People of Bengaluru.</p>
+    <button id="enter" class="pill solid big" disabled>Building the streets…</button>
+  </div>
+</div>
+
+<script type="module" src="main.js"></script>
+</body>
+</html>
