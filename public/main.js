@@ -1211,10 +1211,16 @@ function fillRoom(room, c) {
     }).catch(() => {});
   });
 }
+const _myHead = new THREE.Vector3();
+function myHead() { return _myHead.set(me.x, (player ? player.position.y : 0) + 1.55, me.z); }
 function stepCrowd(dt) {
   if (!indoor?.room.crowd) return;
+  const hx = me.x - ROOM_AT.x, hz = me.z - ROOM_AT.z;
+  barista?.h.lookAt(myHead());
   for (const w of indoor.room.crowd) {
     if (!w.h) continue;
+    const near = Math.hypot(w.seat.x - me.x, w.seat.z - me.z) < 3.5;
+    w.h.lookAt(near && w.kind !== 'phone' ? myHead() : null);
     w.h.setSpeed(0, dt); w.h.update(dt);
     if (REDUCED || (w.next -= dt) > 0) continue;
     w.next = w.kind === 'chat' ? 2.5 + Math.random() * 4 : 7 + Math.random() * 10;
@@ -1562,6 +1568,8 @@ function stepPeople(dt) {
     }
     p.human.setSit(p.sitW, p.lean);
     p.human.setSpeed(p.animSpeed, dt);
+    // someone close by, not hurrying past, glances over at you
+    { const d = Math.hypot(p.root.position.x - me.x, p.root.position.z - me.z); p.human.lookAt(!indoor && d < 6 && p.animSpeed < 1.0 && !p.onPhone ? myHead() : null); }
     p.human.update(dt);
     // wave back once they've stopped and are facing you (seated people just wave)
     if (p.greetT > 0 && !p.waved && p.animSpeed < 0.35 && (p.sitW > 0.5 || Math.abs(angDiff(Math.atan2(me.x - p.root.position.x, me.z - p.root.position.z), p.root.rotation.y)) < 0.5)) { p.human.gesture('wave'); p.waved = true; }

@@ -34,12 +34,48 @@ const tex = (url, srgb = true) => { const t = texLoader.load(url); if (srgb) t.c
 
 const models = new Map(), clipSets = new Map();
 
+/* ---- how each part of a person catches the light ----
+   The avatars ship with a colour texture only, so we work out the rest from it: skin has a soft sheen,
+   eye whites and teeth are wet and glossy, hair a little shiny, cloth matt. The colour texture also
+   serves as a fine bump map, so seams, folds and creases catch the light. */
+const isSkinPx = (r, g, b) => r > 80 && r > g && g > b && r - b > 28 && r - g > 8 && r - g < 90;
+function roughnessFrom(url, head) {
+  const t = new THREE.Texture(); t.flipY = true; t.anisotropy = 4;
+  const img = new Image();
+  img.onload = () => {
+    const W = Math.min(512, img.width), H = Math.min(512, img.height), c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, W, H);
+    const d = g.getImageData(0, 0, W, H), px = d.data;
+    for (let i = 0; i < px.length; i += 4) {
+      const r = px[i], gg = px[i + 1], b = px[i + 2], mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+      let v;
+      if (head && mx > 200 && mx - mn < 30) v = 0.18;                      // eye whites, teeth
+      else if (isSkinPx(r, gg, b)) v = head ? 0.5 : 0.55;                   // skin
+      else if (head && mx < 70) v = 0.5;                                     // hair, brows
+      else v = head ? 0.62 : 0.9;                                            // cloth
+      px[i] = px[i + 1] = px[i + 2] = v * 255; px[i + 3] = 255;
+    }
+    g.putImageData(d, 0, 0); t.image = c; t.needsUpdate = true;
+  };
+  img.src = url;
+  return t;
+}
+const SKIN_SHEEN = new THREE.Color('#ffb59c');
+// a soft dark patch on the ground under each person, so nobody floats
+const CONTACT_MAT = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0.5, polygonOffset: true, polygonOffsetFactor: -2, map: (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(0,0,0,.75)'); r.addColorStop(0.5, 'rgba(0,0,0,.35)'); r.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
+})() });
+const CONTACT_GEO = new THREE.PlaneGeometry(0.75, 0.75).rotateX(-Math.PI / 2);
+
 function loadModel(id) {
   if (models.has(id)) return models.get(id);
   const p = fbx.loadAsync(`humans/${id}/model.fbx`).then(obj => {
     // the files carry their own ambient light: drop it, or every person on screen brightens the whole scene (and night never gets dark)
     const lights = []; obj.traverse(c => { if (c.isLight) lights.push(c); }); lights.forEach(l => l.removeFromParent());
     const body = tex(`humans/${id}/body.jpg`), head = tex(`humans/${id}/head.jpg`);
+    const bodyRough = roughnessFrom(`humans/${id}/body.jpg`, false), headRough = roughnessFrom(`humans/${id}/head.jpg`, true);
     let o; const opac = () => (o ||= tex(`humans/${id}/opacity.png`)); // only some avatars have hair cards
     const mats = new Map();
     const swap = m => {
@@ -47,9 +83,10 @@ function loadModel(id) {
       const n = (m.name || '').toLowerCase();
       let out;
       // physically based, so people pick up the same sky light and reflections as the street
-      if (/opacity|hair|lash|brow/.test(n)) out = new THREE.MeshStandardMaterial({ map: opac(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.75 });
-      else if (/head|face|eye|teeth|tongue/.test(n)) out = new THREE.MeshStandardMaterial({ map: head, roughness: 0.62 });
-      else { out = new THREE.MeshStandardMaterial({ map: body, roughness: 0.88 }); out.userData.body = true; }
+      // hair cards: soft edges (alpha to coverage blends the strands with the multisampled edge) and a little shine
+      if (/opacity|hair|lash|brow/.test(n)) out = new THREE.MeshStandardMaterial({ map: opac(), alphaTest: 0.3, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.55 });
+      else if (/head|face|eye|teeth|tongue/.test(n)) out = new THREE.MeshPhysicalMaterial({ map: head, roughness: 1, roughnessMap: headRough, bumpMap: head, bumpScale: 0.35, sheen: 0.35, sheenColor: SKIN_SHEEN, sheenRoughness: 0.55 });
+      else { out = new THREE.MeshStandardMaterial({ map: body, roughness: 1, roughnessMap: bodyRough, bumpMap: body, bumpScale: 0.9 }); out.userData.body = true; }
       out.name = m.name; mats.set(m, out); return out;
     };
     obj.traverse(o => {
@@ -176,10 +213,12 @@ export async function createHuman(id, look = 0) {
     const sw = m => m.userData.body ? outfitMaterial(id, look, m) : m;
     o.material = Array.isArray(o.material) ? o.material.map(sw) : sw(o.material);
   });
-  const u = model.userData.unit;
+  // people aren't all the avatar's height: a few centimetres either way
+  const u = model.userData.unit * (0.95 + Math.random() * 0.1);
   body.scale.setScalar(model.scale.x * u);
   body.position.y = -model.userData.floor * u;
   const root = new THREE.Group(); root.add(body);
+  const contact = new THREE.Mesh(CONTACT_GEO, CONTACT_MAT); contact.position.y = 0.012; contact.renderOrder = 1; root.add(contact);
   const mixer = new THREE.AnimationMixer(body);
   const act = {};
   for (const [n, c] of Object.entries(clips)) {
@@ -230,6 +269,30 @@ export async function createHuman(id, look = 0) {
     }
     // lower the body so the hips rest on the seat
     body.position.y = baseY - (hipH !== null ? Math.max(0, hipH - seatH - 0.06) * w / root.scale.y : 0);
+  }
+  // turning to look at someone: the neck takes a little of the turn, the head the rest
+  const neck = bone('Bip01_Neck'), headB = bone('Bip01_Head');
+  let lookAt = null, lookW = 0, lookYaw = 0, lookPitch = 0;
+  const _lq = new THREE.Quaternion(), _lp = new THREE.Quaternion(), _lb = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _hp = new THREE.Vector3(), _rx = new THREE.Vector3();
+  function poseLook(dt) {
+    let want = 0;
+    if (lookAt && headB) {
+      root.updateMatrixWorld(true); headB.getWorldPosition(_hp); root.getWorldQuaternion(_rootQ);
+      _f.set(0, 0, 1).applyQuaternion(_rootQ);
+      const dx = lookAt.x - _hp.x, dz = lookAt.z - _hp.z, flat = Math.hypot(dx, dz);
+      let d = Math.atan2(dx, dz) - Math.atan2(_f.x, _f.z); d = Math.atan2(Math.sin(d), Math.cos(d));
+      if (Math.abs(d) < 1.9 && flat > 0.3) { want = 1; lookYaw = THREE.MathUtils.clamp(d, -1.15, 1.15); lookPitch = THREE.MathUtils.clamp(Math.atan2(lookAt.y - _hp.y, flat), -0.45, 0.35); }
+    }
+    lookW += (want - lookW) * Math.min(1, dt * 3);
+    if (lookW < 0.01 || !headB) return;
+    root.getWorldQuaternion(_rootQ); _rx.set(1, 0, 0).applyQuaternion(_rootQ);
+    for (const [b, share] of [[neck, 0.35], [headB, 0.65]]) {
+      if (!b) continue;
+      _lq.setFromAxisAngle(_up, lookYaw * share * lookW).multiply(_lp.setFromAxisAngle(_rx, -lookPitch * share * lookW));
+      b.getWorldQuaternion(_lb); b.parent.getWorldQuaternion(_lp);
+      b.quaternion.copy(_lp.invert().multiply(_lq.multiply(_lb)));
+      b.updateMatrixWorld(true);
+    }
   }
   mixer.addEventListener('finished', e => { if (e.action === gesture) { gesture.fadeOut(0.35); gesture = null; } });
   // looking at a phone: the right arm tucked in, forearm up in front of the chest, phone in the hand
@@ -283,6 +346,7 @@ export async function createHuman(id, look = 0) {
     update(dt) {
       mixer.update(dt);
       if (sitW > 0.002 || Math.abs(lean) > 0.002) poseSit(Math.min(1, sitW)); else if (body.position.y !== baseY) body.position.y = baseY;
+      poseLook(dt);
       const want = phoneOn && !gesture && (sitW < 0.05 || sitW > 0.95) ? 1 : 0; // not while sitting down or getting up
       phoneW += Math.max(-dt * 2.5, Math.min(dt * 2.5, want - phoneW));
       if (phone && phoneW < 0.01) phone.visible = false;
@@ -293,6 +357,8 @@ export async function createHuman(id, look = 0) {
     },
     /** looking at a phone: walking, waiting, or sitting at a table */
     setPhone(on) { phoneOn = on; },
+    /** turn the head towards a point in the world (a Vector3), or stop (null) */
+    lookAt(v) { lookAt = v; },
     /** how far down onto a seat (0 standing … 1 sitting), how far the body leans forward (radians), seat height in metres */
     setSit(w, leanBy = 0, height = 0.46) { sitW = w; lean = leanBy; seatH = height; },
     get seated() { return sitW > 0.5; },
