@@ -18,6 +18,11 @@ for pair in $AVATARS; do
   for t in "$dir"/Textures/*_body_color.tga; do sips -s format jpeg -s formatOptions 82 -Z 1024 "$t" --out "$OUT/$id/body.jpg" >/dev/null; done
   for t in "$dir"/Textures/*_head_color.tga; do sips -s format jpeg -s formatOptions 85 -Z 1024 "$t" --out "$OUT/$id/head.jpg" >/dev/null; done
   for t in "$dir"/Textures/*_opacity_color.tga; do sips -s format png -Z 512 "$t" --out "$OUT/$id/opacity.png" >/dev/null; done
+  # detail maps (normal + specular), when they've been fetched: normals stay 1024 px, shininess 512 px
+  for part in body head; do
+    for t in "$dir"/Textures/*_${part}_normal.tga; do [ -f "$t" ] && sips -s format jpeg -s formatOptions 88 -Z 1024 "$t" --out "$OUT/$id/${part}_n.jpg" >/dev/null; done
+    for t in "$dir"/Textures/*_${part}_specular.tga; do [ -f "$t" ] && sips -s format jpeg -s formatOptions 80 -Z 512 "$t" --out "$OUT/$id/${part}_s.jpg" >/dev/null; done
+  done
   T="$ROOT/raw/rocketbox/thumbs/$name.png"; [ -f "$T" ] || T="$ROOT/raw/rocketbox/thumbs/all/$name.png"
   sips -Z 160 "$T" --out "$OUT/$id/thumb.png" >/dev/null 2>&1 || true
   echo "$id <- $name"

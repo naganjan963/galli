@@ -39,6 +39,31 @@ const models = new Map(), clipSets = new Map();
    eye whites and teeth are wet and glossy, hair a little shiny, cloth matt. The colour texture also
    serves as a fine bump map, so seams, folds and creases catch the light. */
 const isSkinPx = (r, g, b) => r > 80 && r > g && g > b && r - b > 28 && r - g > 8 && r - g < 90;
+/** Rocketbox's specular map, turned into the roughness three.js wants: shiny where it says shiny.
+ *  Skin and eyes keep the floor/ceiling worked out from the colour texture, so faces never go plasticky. */
+function roughnessFromSpec(specUrl, colorUrl, head) {
+  const t = new THREE.Texture(); t.flipY = true; t.anisotropy = 4;
+  const sp = new Image(), co = new Image(); let n = 0;
+  const done = () => {
+    if (++n < 2) return;
+    const W = 512, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(co, 0, 0, W, H); const col = g.getImageData(0, 0, W, H).data;
+    g.drawImage(sp, 0, 0, W, H); const d = g.getImageData(0, 0, W, H), px = d.data;
+    for (let i = 0; i < px.length; i += 4) {
+      const s = (px[i] + px[i + 1] + px[i + 2]) / 765, r = col[i], gg = col[i + 1], b = col[i + 2], mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+      let v = 0.95 - s * 0.85;
+      if (head && mx > 200 && mx - mn < 30) v = Math.min(v, 0.2);              // eye whites, teeth: wet
+      else if (isSkinPx(r, gg, b)) v = Math.max(0.38, Math.min(0.62, v));      // skin: soft sheen, never glassy
+      px[i] = px[i + 1] = px[i + 2] = Math.max(0.12, Math.min(1, v)) * 255; px[i + 3] = 255;
+    }
+    g.putImageData(d, 0, 0); t.image = c; t.needsUpdate = true;
+  };
+  sp.onload = co.onload = done;
+  sp.onerror = () => { t.image = null; }; // no specular map: stays matt via the material's own roughness
+  sp.src = specUrl; co.src = colorUrl;
+  return t;
+}
 function roughnessFrom(url, head) {
   const t = new THREE.Texture(); t.flipY = true; t.anisotropy = 4;
   const img = new Image();
@@ -61,6 +86,7 @@ function roughnessFrom(url, head) {
   return t;
 }
 const SKIN_SHEEN = new THREE.Color('#ffb59c');
+const NORMAL_SCALE = new THREE.Vector2(1, 1); // (y flips if the maps' green channel points the other way)
 // a soft dark patch on the ground under each person, so nobody floats
 const CONTACT_MAT = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0.5, polygonOffset: true, polygonOffsetFactor: -2, map: (() => {
   const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
@@ -75,7 +101,9 @@ function loadModel(id) {
     // the files carry their own ambient light: drop it, or every person on screen brightens the whole scene (and night never gets dark)
     const lights = []; obj.traverse(c => { if (c.isLight) lights.push(c); }); lights.forEach(l => l.removeFromParent());
     const body = tex(`humans/${id}/body.jpg`), head = tex(`humans/${id}/head.jpg`);
-    const bodyRough = roughnessFrom(`humans/${id}/body.jpg`, false), headRough = roughnessFrom(`humans/${id}/head.jpg`, true);
+    // Rocketbox's own detail maps: surface normals (pores, wrinkles, weave, folds) and shininess
+    const bodyRough = roughnessFromSpec(`humans/${id}/body_s.jpg`, `humans/${id}/body.jpg`, false), headRough = roughnessFromSpec(`humans/${id}/head_s.jpg`, `humans/${id}/head.jpg`, true);
+    const bodyN = tex(`humans/${id}/body_n.jpg`, false), headN = tex(`humans/${id}/head_n.jpg`, false);
     let o; const opac = () => (o ||= tex(`humans/${id}/opacity.png`)); // only some avatars have hair cards
     const mats = new Map();
     const swap = m => {
@@ -85,8 +113,8 @@ function loadModel(id) {
       // physically based, so people pick up the same sky light and reflections as the street
       // hair cards: soft edges (alpha to coverage blends the strands with the multisampled edge) and a little shine
       if (/opacity|hair|lash|brow/.test(n)) out = new THREE.MeshStandardMaterial({ map: opac(), alphaTest: 0.3, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.55 });
-      else if (/head|face|eye|teeth|tongue/.test(n)) out = new THREE.MeshPhysicalMaterial({ map: head, roughness: 1, roughnessMap: headRough, bumpMap: head, bumpScale: 0.35, sheen: 0.35, sheenColor: SKIN_SHEEN, sheenRoughness: 0.55 });
-      else { out = new THREE.MeshStandardMaterial({ map: body, roughness: 1, roughnessMap: bodyRough, bumpMap: body, bumpScale: 0.9 }); out.userData.body = true; }
+      else if (/head|face|eye|teeth|tongue/.test(n)) out = new THREE.MeshPhysicalMaterial({ map: head, roughness: 1, roughnessMap: headRough, normalMap: headN, normalScale: NORMAL_SCALE, sheen: 0.35, sheenColor: SKIN_SHEEN, sheenRoughness: 0.55 });
+      else { out = new THREE.MeshStandardMaterial({ map: body, roughness: 1, roughnessMap: bodyRough, normalMap: bodyN, normalScale: NORMAL_SCALE }); out.userData.body = true; }
       out.name = m.name; mats.set(m, out); return out;
     };
     obj.traverse(o => {
