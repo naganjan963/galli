@@ -85,7 +85,11 @@ kbd { font: 600 11px/1 ui-monospace, monospace; background: #fff; border: 1px so
 .tag .rl { display: block; font-size: 11px; color: var(--muted); text-shadow: 0 0 5px #fff; }
 .tag .open { display: inline-block; background: var(--marigold); color: #fff; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 6px; margin-top: 2px; letter-spacing: .4px; }
 .tag.me .nm { color: var(--teal); }
-.tag.place { font-size: 11px; font-weight: 700; color: #8A4B2E; background: rgba(255, 250, 240, .9); padding: 3px 8px; border-radius: 8px; }
+.tag.place { font-size: 11px; font-weight: 700; color: #5B3A22; background: rgba(255, 250, 240, .94); padding: 3px 9px 4px; border-radius: 9px; box-shadow: 0 2px 8px rgba(40, 25, 10, .18); line-height: 1.2; }
+.tag.place .ic { margin-right: 4px; }
+.tag.place small { display: block; font-size: 9.5px; font-weight: 600; color: #8a7b6c; letter-spacing: .2px; }
+.tag.place.stay { background: #23324A; color: #fff; } .tag.place.stay small { color: #c9d4e6; }
+.tag.place.shop { color: #22303A; }
 .tag.near .bubble { outline: 2px solid var(--teal); }
 
 .sheet { position: fixed; z-index: 10; right: 18px; top: 76px; width: min(340px, calc(100vw - 36px)); background: var(--cream); border-radius: 24px; padding: 22px; box-shadow: 0 18px 50px rgba(60, 40, 20, .25); animation: pop .22s ease-out; max-height: calc(100vh - 100px); overflow: auto; }
@@ -188,3 +192,5 @@ label { display: block; font-size: 13px; font-weight: 700; color: var(--muted); 
 
 /* Netlify's free-plan badge sat over the map and the credits */
 #nl-badge-frame { display: none !important; }
+.inside-btn { margin: 4px 0 10px; background: #3E2723; color: #FBF4EA; border-color: #3E2723; }
+#prompt .sep { opacity: .5; margin: 0 8px; }

@@ -339,11 +339,18 @@ export function buildStreet(MAP, H, grp) {
   }
 
   /* ---- shop signboards with real names ---- */
+  const SIGN_STYLE = {
+    pg: ['#F5C518', '#8B1A1A', '🛏 '], hotel: ['#1B2A41', '#E8C77B', ''], stay: ['#1B2A41', '#E8C77B', ''],
+    mobile_phone: ['#C62828', '#FFFFFF', '📱 '], electronics: ['#0D47A1', '#FFFFFF', ''], computer: ['#0D47A1', '#FFFFFF', ''],
+    supermarket: ['#1B5E20', '#FFFFFF', ''], convenience: ['#1B5E20', '#FFFFFF', ''], greengrocer: ['#33691E', '#FFFFFF', ''],
+    pharmacy: ['#00796B', '#FFFFFF', '✚ '], chemist: ['#00796B', '#FFFFFF', '✚ '], tea: ['#6D4C41', '#FFE0B2', ''], kiosk: ['#6D4C41', '#FFE0B2', ''],
+  };
   const SIGN_COLORS = ['#B23A48', '#1F6F8B', '#2E7D32', '#6A1B9A', '#E65100', '#37474F', '#00796B', '#AD1457', '#283593', '#5D4037'];
   const signs = [], signMats = [];
   const placed = [];
   const named = MAP.pois.filter(p => inside(p.p[0], p.p[1], 0));
-  named.sort((a, b) => (b.w || 0) - (a.w || 0));
+  const pri = p => p.w ? 3 : SIGN_STYLE[p.k] ? 2 : 1;
+  named.sort((a, b) => pri(b) - pri(a));
   for (const p of named.slice(0, 220)) {
     const f = facadeFor(p.p[0], p.p[1]); if (!f) continue;
     if (placed.some(q => Math.hypot(q[0] - f.x, q[1] - f.z) < 4)) continue;
@@ -351,12 +358,15 @@ export function buildStreet(MAP, H, grp) {
     const cafe = !!p.w;
     const c = document.createElement('canvas'); c.width = 512; c.height = 96;
     const g = c.getContext('2d');
-    const bg = cafe ? '#3E2723' : SIGN_COLORS[Math.floor(hash(p.n) * SIGN_COLORS.length)];
+    // the board looks like the kind of place it is: a yellow PG board, a navy hotel fascia, a red phone-shop sign
+    const style = cafe ? ['#3E2723', '#F3D9B1', '☕ '] : SIGN_STYLE[p.k] || [SIGN_COLORS[Math.floor(hash(p.n) * SIGN_COLORS.length)], '#FFFFFF', ''];
+    const bg = style[0];
     g.fillStyle = bg; g.fillRect(0, 0, 512, 96);
     g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, 0, 512, 10);
-    g.fillStyle = cafe ? '#F3D9B1' : '#FFFFFF';
+    g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(0, 88, 512, 8);
+    g.fillStyle = style[1];
     let size = 54; g.font = `800 ${size}px system-ui, sans-serif`;
-    const label = (cafe ? '☕ ' : '') + p.n.toUpperCase();
+    const label = style[2] + p.n.toUpperCase();
     while (g.measureText(label).width > 480 && size > 22) { size -= 2; g.font = `800 ${size}px system-ui, sans-serif`; }
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, 256, 52);
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
@@ -367,6 +377,48 @@ export function buildStreet(MAP, H, grp) {
     m.rotation.y = Math.atan2(f.nx, f.nz);
     grp.add(m);
     signs.push({ p, f });
+  }
+
+  /* ---- chai stalls: a tapri on the footpath, kettle on the stove, glasses, a stool or two ---- */
+  const tapris = [];
+  {
+    const tarpCols = ['#1565C0', '#2E7D32', '#C62828', '#F9A825'];
+    const woodT = lam('#8D6E63'), steel = new THREE.MeshStandardMaterial({ color: '#cfd4d8', metalness: 0.9, roughness: 0.28 }), glassT = new THREE.MeshStandardMaterial({ color: '#f3e3c3', transparent: true, opacity: 0.75, roughness: 0.1 });
+    const stoolT = lam('#1565C0');
+    const isChai = p => p.k === 'tea' || (p.k === 'kiosk' && /chai|tea|coffee|kaapi/i.test(p.n)) || (!p.w && /\bchai\b|tapri/i.test(p.n));
+    // real chai shops from the map first, then the unnamed tapris every bus stop and busy corner has
+    const spots = MAP.pois.filter(isChai).map(p => ({ x: p.p[0], z: p.p[1], n: p.n }));
+    for (const b of MAP.busStops || []) spots.push({ x: b.p[0], z: b.p[1], n: '' });
+    junctions.slice(0, 6).forEach(j => spots.push({ x: j.x + 14, z: j.z + 9, n: '' }));
+    for (const p of spots) {
+      if (!inside(p.x, p.z, 0)) continue;
+      const f = facadeFor(p.x, p.z); if (!f || Math.hypot(f.x - p.x, f.z - p.z) > 30) continue;
+      const tx = -f.nz, tz = f.nx, x = f.x + f.nx * 1.1 + tx * 1.2, z = f.z + f.nz * 1.1 + tz * 1.2;
+      const r = nearestRoad(x, z, rd => DRIVE.has(rd.t)); if (r && r.d < r.road.w / 2 + 0.5) continue;
+      if (inBuilding(x, z) || tapris.some(t => Math.hypot(t[0] - x, t[1] - z) < 6)) continue;
+      const y = r && r.d < r.road.w / 2 + PATH_W ? KERB : 0;
+      const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = Math.atan2(f.nx, f.nz);
+      const bx = (w, h, d, m, px, py, pz) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(px, py, pz); o.castShadow = true; g.add(o); return o; };
+      bx(1.5, 0.95, 0.75, woodT, 0, 0.475, 0);                                  // the stall
+      bx(1.56, 0.04, 0.8, lam('#5D4037'), 0, 0.97, 0);                          // its counter top
+      for (const sx of [-0.72, 0.72]) for (const sz of [-0.34, 0.34]) bx(0.04, 1.2, 0.04, lam('#455A64'), sx, 1.57, sz); // poles
+      const tarp = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.2), new THREE.MeshStandardMaterial({ color: tarpCols[Math.floor(hash(p.x + ',' + p.z) * 4)], side: THREE.DoubleSide, roughness: 0.8 }));
+      tarp.position.set(0, 2.2, 0.15); tarp.rotation.x = -Math.PI / 2 + 0.22; tarp.castShadow = true; g.add(tarp);
+      const stove = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.12, 14), lam('#263238')); stove.position.set(-0.4, 1.05, -0.1); g.add(stove);
+      const kettle = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.24, 16), steel); kettle.position.set(-0.4, 1.23, -0.1); kettle.castShadow = true; g.add(kettle);
+      for (let i = 0; i < 6; i++) { const gl = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.025, 0.08, 10), glassT); gl.position.set(0.1 + (i % 3) * 0.1, 1.03, 0.1 - Math.floor(i / 3) * 0.1); g.add(gl); }
+      const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.26, 12), new THREE.MeshStandardMaterial({ color: '#e8d9b0', transparent: true, opacity: 0.6, roughness: 0.1 })); jar.position.set(0.55, 1.12, -0.15); g.add(jar);
+      for (const sx of [-0.6, 0.5]) { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.15, 0.42, 12), stoolT); st.position.set(sx, 0.21, 0.95); st.castShadow = true; g.add(st); }
+      // a small board with the stall's name
+      const c = document.createElement('canvas'); c.width = 256; c.height = 64; const cg = c.getContext('2d');
+      cg.fillStyle = '#FFF3E0'; cg.fillRect(0, 0, 256, 64); cg.fillStyle = '#B71C1C'; cg.textAlign = 'center'; cg.textBaseline = 'middle';
+      let fs = 34; cg.font = `800 ${fs}px system-ui, sans-serif`; while (cg.measureText((p.n || 'TEA · COFFEE').toUpperCase()).width > 240 && fs > 14) { fs -= 2; cg.font = `800 ${fs}px system-ui, sans-serif`; }
+      cg.fillText((p.n || 'TEA · COFFEE').toUpperCase(), 128, 34);
+      const bt = new THREE.CanvasTexture(c); bt.colorSpace = THREE.SRGBColorSpace;
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.32), new THREE.MeshStandardMaterial({ map: bt, emissive: '#ffffff', emissiveMap: bt, emissiveIntensity: 0.2 }));
+      board.position.set(0, 1.86, 0.39); g.add(board); signMats.push(board.material);
+      grp.add(g); tapris.push([x, z]);
+    }
   }
 
   /* ---- cafés: awning + outdoor tables; returns where people sit ---- */
@@ -744,7 +796,10 @@ export function buildStreet(MAP, H, grp) {
   // (a fixed handful, so turning them on and off never recompiles every material in the scene)
   const cafeLights = Array.from({ length: 3 }, () => { const l = new THREE.PointLight('#ffbf78', 0, 11, 1.6); grp.add(l); return l; });
   let nightK = 0, lightAt = [0, 0];
+  let room = null; // inside a café: its lamps, day and night
+  function lightRoom(pts) { room = pts; if (!pts) cafeLights.forEach(l => { l.distance = 11; }); placeCafeLights(); }
   function placeCafeLights(x = lightAt[0], z = lightAt[1]) {
+    if (room) { cafeLights.forEach((l, i) => { const q = room[i]; if (!q) { l.intensity = 0; return; } l.position.set(q[0], q[1], q[2]); l.intensity = q[3]; l.distance = q[4]; }); return; }
     lightAt = [x, z];
     const near = cafeGlow.map(c => [Math.hypot(c.x - x, c.z - z), c]).filter(([d]) => d < 80).sort((a, b) => a[0] - b[0]);
     cafeLights.forEach((l, i) => {
@@ -1242,6 +1297,6 @@ export function buildStreet(MAP, H, grp) {
       place(v, dt);
     }
   }
-  console.info(`[galli] street: ${parked.length} parked scooters, ${pathPieces} footpath pieces, ${junctions.length} signalled junctions, ${lampSpots.length} lamps, ${signs.length} signboards, ${cafeSpots.size} cafés, ${vehicles.length} vehicles`);
-  return { update, walkRoute, signalAt, zebraAt, onStripes, onMedian, setNight, placeCafeLights, walkSignal, pedLights, pedMats, zebras, cafeSpots, vehicles, junctions, boxes, kerb: KERB, pathW: PATH_W };
+  console.info(`[galli] street: ${parked.length} parked scooters, ${pathPieces} footpath pieces, ${junctions.length} signalled junctions, ${lampSpots.length} lamps, ${signs.length} signboards, ${cafeSpots.size} cafés, ${tapris.length} chai stalls, ${vehicles.length} vehicles`);
+  return { update, walkRoute, signalAt, zebraAt, onStripes, onMedian, setNight, placeCafeLights, lightRoom, walkSignal, pedLights, pedMats, zebras, cafeSpots, vehicles, junctions, boxes, kerb: KERB, pathW: PATH_W };
 }

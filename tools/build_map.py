@@ -30,8 +30,21 @@ CAFE_NAME = re.compile(r'caf[eé]|coffee|kaapi|chai|tea\b|brew|roaster|bakery|ba
 def work_spot(k, t):
     # places you could open a laptop in: OSM rarely tags cafés out east, so bakeries, chai and tea shops count too
     return k in ('cafe', 'coworking_space', 'bakery', 'coffee', 'tea') or (k in ('restaurant', 'fast_food', 'pub') and CAFE_NAME.search(t['name']))
+STAY = ('hotel', 'hostel', 'guest_house', 'apartment', 'motel')
+PG_NAME = re.compile(r'\bPG\b|paying guest|co-?living|coliving|pro-?4|staying homes', re.I)
+def placey(t):
+    # a named shop, café, restaurant... or somewhere to stay: hotels, serviced apartments, PGs
+    return bool(t.get('name')) and ('amenity' in t or 'shop' in t or t.get('tourism') in STAY or bool(PG_NAME.search(t.get('name', ''))))
+def kind(t):
+    if t.get('tourism') == 'hostel' or PG_NAME.search(t.get('name', '')): return 'pg'  # in Bengaluru a "hostel" is almost always a PG
+    if t.get('tourism') in STAY: return 'hotel' if t['tourism'] in ('hotel', 'motel') else 'stay'
+    return t.get('amenity') or t.get('shop')
+def one_name(t):
+    # "Sri Skanda Enterprises;Sri Balaji Ladies PG": OSM lists two names; show the one that says what it is
+    parts = [x.strip() for x in t['name'].split(';') if x.strip()]
+    return next((x for x in parts if PG_NAME.search(x)), parts[0]) if parts else t['name']
 def poi(e, t, p):
-    o = {'id': f"{e['type'][0]}{e['id']}", 'n': t['name'], 'k': t.get('amenity') or t.get('shop'), 'p': p}
+    o = {'id': f"{e['type'][0]}{e['id']}", 'n': one_name(t), 'k': kind(t), 'p': p}
     if work_spot(o['k'], t):
         o['w'] = 1
         extra = {k: t[k] for k in ('internet_access', 'outdoor_seating', 'opening_hours', 'cuisine', 'brand') if k in t}
@@ -41,7 +54,7 @@ def poi(e, t, p):
 for e in data['elements']:
     t = e.get('tags', {})
     if e['type'] == 'node':
-        if 'name' in t and ('amenity' in t or 'shop' in t):
+        if placey(t):
             pois.append(poi(e, t, xz(*nodes[e['id']])))
         hw = t.get('highway')
         if hw == 'traffic_signals' or t.get('crossing') == 'traffic_signals': signals.append(xz(*nodes[e['id']]))
@@ -69,7 +82,7 @@ for e in data['elements']:
         b = {'p': pts[:-1] if pts[0] == pts[-1] else pts, 'h': round(min(h, 60), 1)}
         if t.get('name'):
             b['n'] = t['name']
-            if 'shop' in t or 'amenity' in t:
+            if placey(t):
                 pois.append(poi(e, t, [round(sum(p[0] for p in pts) / len(pts), 1), round(sum(p[1] for p in pts) / len(pts), 1)]))
         buildings.append(b)
     elif t.get('highway') in ROAD_W:
@@ -89,7 +102,7 @@ for e in data['elements']:
     elif t.get('natural') == 'water':
         if pts[0] == pts[-1] and len(pts) > 3:
             water.append({'p': pts[:-1]})
-    elif ('amenity' in t or 'shop' in t) and t.get('name'):
+    elif placey(t):
         cx = sum(p[0] for p in pts) / len(pts); cz = sum(p[1] for p in pts) / len(pts)
         pois.append(poi(e, t, [round(cx, 1), round(cz, 1)]))
     elif t.get('leisure') in ('park', 'garden', 'playground', 'pitch') or t.get('landuse') in ('grass', 'recreation_ground'):

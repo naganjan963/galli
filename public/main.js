@@ -9,6 +9,7 @@ import { loadSky, surface, facadeMaterials, setFacadeNight, PAINT, STOREY, leafM
 import { connect } from './db.js';
 import { AVATARS, LOOKS, LOCALS, createHuman, preload, thumbUrl, setPhoneNight } from './humans.js';
 import { makeLaptop, setLaptopNight } from './laptop.js';
+import { buildInterior } from './interior.js';
 
 const $ = s => document.querySelector(s);
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -71,6 +72,7 @@ function applyTime(force = false) {
   setFacadeNight(FACADE, e);
   setPhoneNight(e);
   setLaptopNight(e);
+  indoor?.room.setNight(e);
 }
 
 /* ---------- spatial grids ---------- */
@@ -323,6 +325,18 @@ function disposeWorld() {
   world = null;
 }
 
+/* ---------- places: what each kind of shop is called, its icon, and its label style ---------- */
+const PLACE_KIND = {
+  pg: ['🛏️', 'PG', 'stay'], hotel: ['🏨', 'Hotel', 'stay'], stay: ['🏢', 'Serviced apartments', 'stay'],
+  mobile_phone: ['📱', 'Mobiles & repairs', 'shop'], electronics: ['🔌', 'Electronics', 'shop'], computer: ['💻', 'Computers', 'shop'],
+  supermarket: ['🛒', 'Supermarket', 'shop'], convenience: ['🛒', 'Store', 'shop'], greengrocer: ['🥬', 'Vegetables & fruit', 'shop'], department_store: ['🛍️', 'Store', 'shop'],
+  bakery: ['🥐', 'Bakery', 'food'], tea: ['🫖', 'Chai', 'food'], kiosk: ['🫖', 'Stall', 'food'], restaurant: ['🍽️', 'Restaurant', 'food'], fast_food: ['🍔', 'Quick bites', 'food'],
+  ice_cream: ['🍦', 'Ice cream', 'food'], pub: ['🍺', 'Pub', 'food'], bar: ['🍸', 'Bar', 'food'], confectionery: ['🍬', 'Sweets', 'food'], pastry: ['🧁', 'Pastries', 'food'],
+  pharmacy: ['💊', 'Pharmacy', 'shop'], chemist: ['💊', 'Chemist', 'shop'], hairdresser: ['💇', 'Salon', 'shop'], beauty: ['💅', 'Beauty', 'shop'], laundry: ['🧺', 'Laundry', 'shop'], dry_cleaning: ['🧺', 'Dry cleaning', 'shop'],
+  clothes: ['👕', 'Clothes', 'shop'], optician: ['👓', 'Optician', 'shop'], mall: ['🏬', 'Mall', 'shop'], atm: ['🏧', 'ATM', 'shop'], bank: ['🏦', 'Bank', 'shop'], hospital: ['🏥', 'Hospital', 'shop'], clinic: ['🩺', 'Clinic', 'shop'],
+};
+const pgFor = n => /ladies|women|girls/i.test(n) ? ' · ladies' : /gents|men\b|boys/i.test(n) ? ' · gents' : '';
+
 /* ---------- labels ---------- */
 const labelsEl = $('#labels');
 let labels = [];
@@ -363,7 +377,7 @@ let people = [];
 let poiByName = new Map();
 // footpaths are raised: stand on top of them, not inside them
 function groundY(x, z) {
-  if (!street) return 0;
+  if (!street || Math.abs(x) > 1500) return 0; // café rooms sit far from the street, on flat floor
   if (street.onMedian(x, z)) return street.kerb; // the island between the two halves of a divided road
   const r = nearestRoad(x, z, rd => STREET_DRIVE.has(rd.t) && rd.w >= 6);
   return r && r.d > r.road.w / 2 + 0.05 && r.d < r.road.w / 2 + street.pathW ? street.kerb : 0;
@@ -810,6 +824,7 @@ const reloadSoon = () => { clearTimeout(reloadT); reloadT = setTimeout(() => loa
 /* ---------- areas ---------- */
 const areaCache = new Map();
 async function goTo(id, { keepPos = false } = {}) {
+  if (indoor) leaveCafe();
   const next = AREAS.find(a => a.id === id) || AREAS[0];
   $('#loading').hidden = false; $('#loading').textContent = `Walking to ${next.name}…`;
   if (!areaCache.has(next.id)) areaCache.set(next.id, fetch(`areas/${next.id}.json`).then(r => r.json()));
@@ -821,11 +836,12 @@ async function goTo(id, { keepPos = false } = {}) {
   people.forEach(p => { scene.remove(p.root); p.human?.dispose(); }); people = [];
   world = buildWorld(); scene.add(world);
   poiByName = new Map();
-  const KEEP = new Set(['restaurant', 'pub', 'bar', 'fast_food', 'ice_cream', 'mall']);
   for (const p of MAP.pois) {
     if (!poiByName.has(p.n)) poiByName.set(p.n, p);
-    if (KEEP.has(p.k) && Math.abs(p.p[0]) < LIMIT + 40 && Math.abs(p.p[1]) < LIMIT + 40) {
-      const pos = new THREE.Vector3(p.p[0], 7.5, p.p[1]); addLabel(esc(p.n), 'place', () => pos, 40);
+    const k = PLACE_KIND[p.k];
+    if (k && !p.w && Math.abs(p.p[0]) < LIMIT + 40 && Math.abs(p.p[1]) < LIMIT + 40) {
+      const pos = new THREE.Vector3(p.p[0], 7.5, p.p[1]);
+      addLabel(`<span class="ic">${k[0]}</span>${esc(p.n)}<small>${k[1]}${p.k === 'pg' ? pgFor(p.n) : ''}</small>`, 'place ' + k[2], () => pos, k[2] === 'stay' ? 70 : 45);
     }
   }
   await loadPeople();
@@ -870,6 +886,7 @@ addEventListener('keydown', e => {
   if (typing()) { if (e.code === 'Escape') { document.activeElement.blur(); closeSheets(); } return; }
   keys.add(e.code);
   if (e.code === 'KeyE') interact();
+  if (e.code === 'KeyQ' && doorCafe) enterCafe(doorCafe);
   if (e.code === 'KeyF') { e.preventDefault(); openFind(); }
   if (e.code === 'KeyM') { e.preventDefault(); openAreas(); }
   if (e.code === 'Escape') closeSheets();
@@ -903,6 +920,7 @@ const stick = { x: 0, y: 0 };
 /* ---------- movement + camera ---------- */
 const WALK = 1.45, RUN = 4.2; // m/s: a real walking pace and a jog
 function blocked(x, z) {
+  if (indoor) return indoor.room.solid(x, z);
   if (Math.abs(x) > LIMIT || Math.abs(z) > LIMIT) return true;
   for (const [ox, oz] of [[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]]) if (inBuilding(x + ox, z + oz)) return true;
   return false;
@@ -938,12 +956,14 @@ function stepPlayer(dt) {
   if (me.speed > 0) {
     const vx = Math.sin(me.yaw) * me.speed * dt, vz = Math.cos(me.yaw) * me.speed * dt;
     const stop = (x, z) => blocked(x, z) || personAt(x, z);
+    if (!indoor && stop(me.x + vx, me.z + vz)) { const c = doorAhead(vx, vz); if (c) { enterCafe(c); return; } }
     if (!stop(me.x + vx, me.z + vz)) { me.x += vx; me.z += vz; }
     else if (!stop(me.x + vx, me.z)) me.x += vx;
     else if (!stop(me.x, me.z + vz)) me.z += vz;
     else me.speed *= 0.5;
   }
   if (player) { player.position.set(me.x, groundY(me.x, me.z), me.z); player.rotation.y = me.yaw; }
+  if (indoor && indoor.room.outside(me.x, me.z)) leaveCafe();
 }
 const camTarget = new THREE.Vector3(), want = new THREE.Vector3();
 function stepCamera(dt) {
@@ -953,12 +973,13 @@ function stepCamera(dt) {
   if (greetCamT > 0 && me.faceYaw != null) { greetCamT -= dt; camYaw += angDiff(me.faceYaw + Math.PI + 0.55, camYaw) * Math.min(1, dt * 3); }
   const dx = Math.sin(camYaw) * Math.cos(camPitch), dy = Math.sin(camPitch), dz = Math.cos(camYaw) * Math.cos(camPitch);
   let dist = camDist;
-  for (let s = 0.6; s <= camDist; s += 0.35) {
+  if (!indoor) for (let s = 0.6; s <= camDist; s += 0.35) {
     const x = me.x + dx * s, y = 1.45 + dy * s, z = me.z + dz * s;
     const b = buildingAt(x, z);
     if (b && y < b.h + 0.5) { dist = Math.max(1.0, s - 0.45); break; }
   }
   want.set(me.x + dx * dist, 1.45 + dy * dist, me.z + dz * dist);
+  if (indoor) { const b = indoor.room.bounds; want.x = Math.max(b.minx + 0.25, Math.min(b.maxx - 0.25, want.x)); want.y = Math.max(0.5, Math.min(2.45, want.y)); want.z = Math.max(b.minz + 0.25, Math.min(b.maxz - 0.3, want.z)); }
   if (snapCam) { camera.position.copy(want); snapCam = false; }
   camera.position.lerp(want, REDUCED ? 1 : Math.min(1, dt * 7));
   camera.lookAt(camTarget);
@@ -969,19 +990,84 @@ function stepCamera(dt) {
 /* ---------- nearby person, street name ---------- */
 let nearest = null;
 const promptEl = $('#prompt');
+let doorCafe = null, atExit = false;
 function updateNearest() {
   let best = null, bd = 3.4;
   for (const p of people) { if (p.isMe) continue; const d = Math.hypot(p.root.position.x - me.x, p.root.position.z - me.z); if (d < bd) { bd = d; best = p; } }
-  if (best !== nearest) {
+  // a café door within a few steps, and nobody closer to talk to
+  let door = null;
+  if (!indoor) { let dd = 3.2; for (const c of cafes) { if (c.face == null) continue; const d = distTo(c.x, c.z); if (d < dd) { dd = d; door = c; } } }
+  const exit = !!indoor && distTo(indoor.room.exit.x, indoor.room.exit.z) < 1.6;
+  if (best !== nearest || door !== doorCafe || exit !== atExit) {
     nearest?.label.el.classList.remove('near');
-    nearest = best;
-    if (best) { best.label.el.classList.add('near'); promptEl.innerHTML = `<kbd>E</kbd> say hi to ${esc(best.data.name.split(' ')[0])}`; promptEl.hidden = false; }
+    nearest = best; doorCafe = door; atExit = exit;
+    const inside = door ? `<kbd>${best ? 'Q' : 'E'}</kbd> go inside ${esc(door.n)}` : '';
+    if (best) { best.label.el.classList.add('near'); promptEl.innerHTML = `<kbd>E</kbd> say hi to ${esc(best.data.name.split(' ')[0])}` + (inside ? `<span class="sep">·</span>${inside}` : ''); promptEl.hidden = false; }
+    else if (door) { promptEl.innerHTML = `<kbd>E</kbd> go inside ${esc(door.n)}`; promptEl.hidden = false; }
+    else if (exit) { promptEl.innerHTML = `<kbd>E</kbd> go outside`; promptEl.hidden = false; }
     else promptEl.hidden = true;
   }
+}
+/* ---------- going into a café ---------- */
+const ROOM_AT = { x: 3000, z: 3000 }; // rooms are built here, well away from any street
+let indoor = null, barista = null;
+const rooms = new Map();
+// walking straight at a café's front (where its door is) takes you in
+function doorAhead(vx, vz) {
+  const L = Math.hypot(vx, vz) || 1;
+  for (const c of cafes) {
+    if (c.face == null || distTo(c.x, c.z) > 2.2) continue;
+    if ((vx * -Math.sin(c.face) + vz * -Math.cos(c.face)) / L > 0.5) return c;
+  }
+  return null;
+}
+function enterCafe(c) {
+  if (indoor) return;
+  let room = rooms.get(c.id);
+  if (!room) { room = buildInterior(c, ROOM_AT); rooms.set(c.id, room); }
+  scene.add(room.group);
+  room.setWho(c.here.map(ck => ck.profile || {}));
+  indoor = { cafe: c, room, back: { camDist } };
+  room.setNight(nightNow);
+  me.x = room.entry.x; me.z = room.entry.z; me.yaw = room.entry.yaw; me.speed = 0; me.faceYaw = null;
+  camYaw = me.yaw + Math.PI; camPitch = 0.22; camDist = 4.2; snapCam = true;
+  street?.lightRoom(room.lights);
+  if (c.label) c.label.el.hidden = true;
+  $('#minimap').hidden = true; $('#street').innerHTML = `${esc(c.n)}<small>inside</small>`; lastStreet = null;
+  addBarista(room);
+  updateNearest();
+  toast(`☕ You're inside ${c.n}. Walk back out through the door to leave.`);
+}
+async function addBarista(room) {
+  if (barista?.room === room) { room.group.add(barista.h.root); return; }
+  if (barista) { barista.h.root.removeFromParent(); barista.h.dispose(); barista = null; }
+  const ids = [...LOCALS.m.slice(0, 4), ...LOCALS.f.slice(0, 3)], id = ids[Math.floor(hash(indoor.cafe.id) * ids.length)];
+  try {
+    const h = await createHuman(id, 1 + Math.floor(hash(indoor.cafe.id + 'b') * (LOOKS - 1)));
+    if (!indoor || indoor.room !== room) { h.dispose(); return; }
+    h.root.position.set(room.counterSpot.x - ROOM_AT.x, 0, room.counterSpot.z - ROOM_AT.z); h.root.rotation.y = 0;
+    room.group.add(h.root); barista = { h, room };
+  } catch { /* no barista: the room still works */ }
+}
+function leaveCafe() {
+  if (!indoor) return;
+  const { cafe: c, room, back } = indoor;
+  scene.remove(room.group);
+  indoor = null;
+  street?.lightRoom(null);
+  if (c.label) c.label.el.hidden = false;
+  $('#minimap').hidden = false;
+  // step out onto the footpath in front of the door, facing the street
+  const f = c.face ?? 0;
+  for (const k of [1.0, 1.6, 2.2, 0.4]) { me.x = c.x + Math.sin(f) * k; me.z = c.z + Math.cos(f) * k; if (!blocked(me.x, me.z) && !personAt(me.x, me.z)) break; }
+  me.yaw = f; me.speed = 0; camYaw = f + Math.PI; camDist = back.camDist; snapCam = true;
+  street?.placeCafeLights(me.x, me.z);
+  updateStreet(); updateNearest();
 }
 promptEl.addEventListener('click', () => interact());
 let lastStreet = null;
 function updateStreet() {
+  if (indoor) { if (lastStreet !== indoor.cafe.n) { lastStreet = indoor.cafe.n; $('#street').innerHTML = `${esc(indoor.cafe.n)}<small>inside</small>`; } return; }
   const r = nearestRoad(me.x, me.z, rd => rd.n && rd.w >= 4);
   const s = r && r.d < 40 ? r.road.n : '';
   if (s !== lastStreet) { lastStreet = s; $('#street').innerHTML = s ? `${esc(s)}<small>${esc(area.name)}</small>` : esc(area.name); }
@@ -1018,7 +1104,10 @@ function openCard(p) {
   };
   $('#card').hidden = false;
 }
-function interact() { const p = nearest; if (!p) return; greet(p); clearTimeout(interact.t); interact.t = setTimeout(() => { if (people.includes(p)) openCard(p); }, 1100); }
+function interact() {
+  if (indoor && atExit) return leaveCafe();
+  if (doorCafe && !nearest) return enterCafe(doorCafe);
+  const p = nearest; if (!p) return; greet(p); clearTimeout(interact.t); interact.t = setTimeout(() => { if (people.includes(p)) openCard(p); }, 1100); }
 
 function openFind() { closeSheets(); $('#find').hidden = false; $('#findQ').value = ''; renderFind(''); setTimeout(() => $('#findQ').focus(), 30); }
 const distTo = (x, z) => Math.hypot(x - me.x, z - me.z);
@@ -1051,6 +1140,8 @@ let openedCafe = null;
 function openCafe(c) {
   if (!c) return;
   closeSheets(); openedCafe = c;
+  $('#kInside').hidden = c.face == null || !!indoor;
+  $('#kInside').onclick = () => { closeSheets(); enterCafe(c); };
   const ex = c.here.length && c.here.every(k => k.example);
   $('#kName').textContent = '☕ ' + c.n;
   const t = c.tags || {};
@@ -1310,6 +1401,7 @@ function frame() {
   if (!area) return;
   if (started) stepPlayer(dt); else { camYaw += dt * 0.06; if (player) { player.position.set(me.x, groundY(me.x, me.z), me.z); player.rotation.y = me.yaw; } }
   if (playerHuman) { playerHuman.setSpeed(me.speed, dt); playerHuman.update(dt); }
+  if (barista && indoor) { barista.h.setSpeed(0, dt); barista.h.update(dt); }
   stepPeople(dt);
   if (showingExamples && (visitorT -= dt) < 0) { visitorT = 35 + Math.random() * 40; spawnVisitor(); }
   if (street) {
@@ -1319,7 +1411,7 @@ function frame() {
     street.update(dt, t, peds);
   }
   stepCamera(dt);
-  if ((slow += dt) > 0.2) { slow = 0; applyTime(); street?.placeCafeLights(me.x, me.z); meOnRoad = started && !!onCarriageway(me.x, me.z); updateStreet(); updateNearest(); if ((lodT += 1) % 5 === 0) lodPeople(); }
+  if ((slow += dt) > 0.2) { slow = 0; applyTime(); if (!indoor) street?.placeCafeLights(me.x, me.z); meOnRoad = started && !!onCarriageway(me.x, me.z); updateStreet(); updateNearest(); if ((lodT += 1) % 5 === 0) lodPeople(); }
   renderer.render(scene, camera);
   updateLabels();
   drawMini();
