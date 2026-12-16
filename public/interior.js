@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { leafMaterial, crownGeometry, patternTexture } from './look.js';
 import { makeLaptop } from './laptop.js';
+import { cafeKind, CAFE_LOOK } from './cafekind.js';
 
 const W = 11, D = 9, H = 3.4;           // room: width (x), depth (z), height (m). The glass front is at +z.
 const DOOR_X = W / 2 - 1.5, DOOR_W = 1.1;
@@ -78,7 +79,28 @@ function cyl(rt, rb, h, mat, x, y, z, grp, seg = 16) {
   m.castShadow = true; m.receiveShadow = true; grp.add(m); return m;
 }
 
-function chalkMenu(name) {
+const KN = "'Noto Sans Kannada', 'Kannada Sangam MN', 'Tunga', system-ui, sans-serif";
+/** The printed board a darshini, bakery or chai spot hangs over its counter: Kannada, English, rupees. */
+function printedMenu(name, look) {
+  const [bg, ink] = look.board;
+  return canvasTex(1024, 440, (g, w, h) => {
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    g.fillStyle = ink; g.fillRect(0, 0, w, 104);
+    g.fillStyle = bg; g.textAlign = 'center';
+    g.font = `700 30px ${KN}`; g.fillText(look.kannada, w / 2, 38);
+    let s = 50; g.font = `900 ${s}px system-ui, sans-serif`; const t = name.toUpperCase();
+    while (g.measureText(t).width > w - 60 && s > 26) { s -= 2; g.font = `900 ${s}px system-ui, sans-serif`; }
+    g.fillText(t, w / 2, 88);
+    g.fillStyle = ink; g.font = '800 28px system-ui, sans-serif'; g.fillText(look.menuTitle, w / 2, 146);
+    g.font = '700 30px system-ui, sans-serif';
+    look.menu.forEach(([item, price], i) => {
+      const col = i < 4 ? 0 : 1, row = i % 4, x = 70 + col * (w / 2), y = 200 + row * 56;
+      g.textAlign = 'left'; g.fillText(item, x, y); g.textAlign = 'right'; g.fillText('₹' + price, x + w / 2 - 140, y);
+      g.fillStyle = 'rgba(0,0,0,.15)'; g.fillRect(x, y + 14, w / 2 - 140, 2); g.fillStyle = ink;
+    });
+  });
+}
+function chalkMenu(name, look) {
   return canvasTex(1024, 440, (g, w, h) => {
     g.fillStyle = '#1f2421'; g.fillRect(0, 0, w, h);
     g.strokeStyle = '#8a6a48'; g.lineWidth = 18; g.strokeRect(9, 9, w - 18, h - 18);
@@ -88,9 +110,7 @@ function chalkMenu(name) {
     while (g.measureText(name).width > w - 120 && s > 30) { s -= 2; g.font = `700 ${s}px Georgia, serif`; }
     g.fillText(name, w / 2, 92);
     g.font = '400 30px Georgia, serif'; g.fillStyle = '#d9cfb8';
-    const left = ['Filter coffee', 'Cappuccino', 'Cold brew', 'Masala chai'], right = ['Croissant', 'Banana bread', 'Veg puff', 'Cookies'];
-    g.textAlign = 'left'; left.forEach((t, i) => g.fillText('·  ' + t, 110, 170 + i * 58));
-    right.forEach((t, i) => g.fillText('·  ' + t, w / 2 + 70, 170 + i * 58));
+    look.menu.forEach(([t, p], i) => { const x = i < 4 ? 110 : w / 2 + 70, y = 170 + (i % 4) * 58; g.textAlign = 'left'; g.fillText('·  ' + t, x, y); g.textAlign = 'right'; g.fillText('₹' + p, x + w / 2 - 190, y); });
     g.font = 'italic 26px Georgia, serif'; g.fillStyle = '#e7b96b'; g.textAlign = 'center'; g.fillText('wifi · plugs at every table', w / 2, h - 40);
   });
 }
@@ -122,24 +142,32 @@ function artPrint(seed) {
 export function buildInterior(cafe, at) {
   const tx = textures(), seed = hash(cafe.id || cafe.n), r = rng(seed);
   const grp = new THREE.Group(); grp.position.set(at.x, 0, at.z);
-  const accent = ['#1E6B52', '#9C3D2E', '#2F4858', '#7A5C3E'][Math.floor(seed * 4)];
+  const kind = cafeKind(cafe.n, cafe.kind), look = CAFE_LOOK[kind];
+  const accent = look.dado || ['#1E6B52', '#9C3D2E', '#2F4858', '#7A5C3E'][Math.floor(seed * 4)];
 
   /* shell: walls face inwards only, so the camera can look in from behind a wall */
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), photo('wood_floor', W / 2.4, D / 2.4));
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; grp.add(floor);
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), lam('#2d2f31', { roughness: 0.9 }));
   ceil.rotation.x = Math.PI / 2; ceil.position.y = H; ceil.castShadow = true; grp.add(ceil);
-  const brick = photo('red_brick_03', D / 2, H / 2);
+  const brick = kind === 'roaster' ? photo('red_brick_03', D / 2, H / 2) : photo('plastered_wall_04', D / 2.5, H / 2.5, { color: look.walls });
   const brickM = new THREE.Mesh(new THREE.PlaneGeometry(D, H), brick); brickM.position.set(-W / 2, H / 2, 0); brickM.rotation.y = Math.PI / 2; brickM.receiveShadow = true; brickM.castShadow = true; grp.add(brickM);
-  const plasterIn = (w) => photo('plastered_wall_04', w / 2.5, H / 2.5);
+  const plasterIn = (w) => photo('plastered_wall_04', w / 2.5, H / 2.5, { color: look.walls });
   const wall2 = (w, mat, x, z, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, H), mat); m.position.set(x, H / 2, z); m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true; grp.add(m); return m; };
   wall2(W, plasterIn(W), 0, -D / 2, 0);                 // back wall, behind the counter
   wall2(D, plasterIn(D), W / 2, 0, -Math.PI / 2);       // right wall
   // a painted band along the back wall in the café's colour
-  box(W, 1.0, 0.02, lam(accent, { roughness: 0.8 }), 0, 0.5, -D / 2 + 0.011, grp, false);
+  if (kind === 'darshini') { // glazed tiles to shoulder height round the room, as every darshini has
+    const tl = tx.tile.clone(); tl.needsUpdate = true; tl.repeat.set(W / 1.2, 1);
+    const tm = new THREE.MeshStandardMaterial({ map: tl, color: '#bfe3cf', roughness: 0.3 });
+    box(W, 1.4, 0.02, tm, 0, 0.7, -D / 2 + 0.011, grp, false);
+    const tl2 = tl.clone(); tl2.needsUpdate = true; tl2.repeat.set(D / 1.2, 1);
+    const side = box(D, 1.4, 0.02, new THREE.MeshStandardMaterial({ map: tl2, color: '#bfe3cf', roughness: 0.3 }), W / 2 - 0.011, 0.7, 0, grp, false); side.rotation.y = -Math.PI / 2;
+    box(W, 0.06, 0.03, lam(accent), 0, 1.42, -D / 2 + 0.02, grp, false);
+  } else box(W, 1.0, 0.02, lam(accent, { roughness: 0.8 }), 0, 0.5, -D / 2 + 0.011, grp, false);
   // exposed ducts
   const metal = lam('#9aa1a6', { metalness: 0.85, roughness: 0.35 });
-  for (const z of [-1.2, 2.2]) { const d = cyl(0.22, 0.22, W - 0.2, metal, 0, H - 0.35, z, grp, 20); d.rotation.z = Math.PI / 2; }
+  if (kind === 'roaster') for (const z of [-1.2, 2.2]) { const d = cyl(0.22, 0.22, W - 0.2, metal, 0, H - 0.35, z, grp, 20); d.rotation.z = Math.PI / 2; }
 
   /* glass shopfront with a door, and the street beyond it */
   const frame = lam('#1d1f20', { metalness: 0.6, roughness: 0.4 });
@@ -164,21 +192,30 @@ export function buildInterior(cafe, at) {
   const cz = -D / 2 + 1.7, cx = -0.6, cw = 5.2;
   const tile = tx.tile.clone(); tile.needsUpdate = true; tile.repeat.set(cw / 1.2, 1.05 / 1.2);
   const darkWood = lam('#4a3324', { roughness: 0.6 });
-  const counter = new THREE.Mesh(new THREE.BoxGeometry(cw, 1.05, 0.7), [darkWood, darkWood, darkWood, darkWood, new THREE.MeshStandardMaterial({ map: tile, roughness: 0.35 }), darkWood]);
+  const steelM = lam('#c9ced2', { metalness: 0.85, roughness: 0.3 });
+  const front = kind === 'darshini' ? steelM : kind === 'chai' ? lam('#8D6E63', { roughness: 0.6 }) : new THREE.MeshStandardMaterial({ map: tile, roughness: 0.35 });
+  const body = kind === 'darshini' ? steelM : darkWood;
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(cw, 1.05, 0.7), [body, body, body, body, front, body]);
   counter.position.set(cx, 0.525, cz); counter.castShadow = counter.receiveShadow = true; grp.add(counter);
   const top = new THREE.Mesh(new THREE.BoxGeometry(cw + 0.12, 0.05, 0.82), photo('marble_01', (cw + 0.12) / 1.5, 0.82 / 1.5, { roughness: 0.18 }));
   top.position.set(cx, 1.075, cz); top.castShadow = top.receiveShadow = true; grp.add(top);
-  // espresso machine
+  // the coffee: an espresso machine at a roaster; elsewhere the big steel decoction boiler and filters, or the chai kettle
   const chrome = lam('#d6d8da', { metalness: 1, roughness: 0.18 });
-  const em = new THREE.Group(); em.position.set(cx - 1.2, 1.1, cz - 0.1); grp.add(em);
+  if (kind !== 'roaster') {
+    const bo = new THREE.Group(); bo.position.set(cx - 1.4, 1.1, cz - 0.1); grp.add(bo);
+    cyl(0.26, 0.28, 0.62, chrome, 0, 0.31, 0, bo, 20); cyl(0.12, 0.26, 0.14, chrome, 0, 0.69, 0, bo, 20); cyl(0.03, 0.03, 0.12, lam('#111'), 0.27, 0.2, 0, bo, 8).rotation.z = Math.PI / 2;
+    for (let i = 0; i < 3; i++) { cyl(0.07, 0.07, 0.2, chrome, 0.55 + i * 0.18, 0.1, 0.05, bo, 14); cyl(0.07, 0.06, 0.12, chrome, 0.55 + i * 0.18, 0.26, 0.05, bo, 14); } // coffee filters
+    for (let i = 0; i < 6; i++) { cyl(0.035, 0.028, 0.1, chrome, 1.2 + (i % 3) * 0.1, 0.05, -0.1 + Math.floor(i / 3) * 0.12, bo, 12); cyl(0.06, 0.05, 0.04, chrome, 1.2 + (i % 3) * 0.1, 0.02, -0.1 + Math.floor(i / 3) * 0.12, bo, 12); } // tumblers and davaras
+  }
+  const em = new THREE.Group(); em.position.set(cx - 1.2, 1.1, cz - 0.1); if (kind === 'roaster') grp.add(em);
   box(0.8, 0.46, 0.5, chrome, 0, 0.23, 0, em); box(0.82, 0.04, 0.52, lam('#151515'), 0, 0.48, 0, em);
   box(0.8, 0.12, 0.08, lam('#a3271f', { metalness: 0.3, roughness: 0.4 }), 0, 0.34, 0.26, em, false);
   for (const x of [-0.2, 0.2]) { cyl(0.05, 0.06, 0.08, chrome, x, 0.2, 0.3, em); const h = box(0.03, 0.03, 0.18, lam('#111'), x, 0.15, 0.42, em); h.rotation.x = 0.1; }
   box(0.7, 0.02, 0.16, lam('#2a2a2a', { metalness: 0.7 }), 0, 0.02, 0.32, em);
   for (const x of [-0.25, 0.25]) { const c = cyl(0.04, 0.03, 0.08, lam('#ffffff', { roughness: 0.3 }), x, 0.53, 0, em); }
   // grinder
-  cyl(0.09, 0.11, 0.38, lam('#202020', { metalness: 0.5 }), cx - 0.45, 1.29, cz - 0.15, grp);
-  cyl(0.13, 0.05, 0.22, new THREE.MeshStandardMaterial({ color: '#5a3415', transparent: true, opacity: 0.7, roughness: 0.1 }), cx - 0.45, 1.59, cz - 0.15, grp);
+  if (kind === 'roaster') cyl(0.09, 0.11, 0.38, lam('#202020', { metalness: 0.5 }), cx - 0.45, 1.29, cz - 0.15, grp);
+  if (kind === 'roaster') cyl(0.13, 0.05, 0.22, new THREE.MeshStandardMaterial({ color: '#5a3415', transparent: true, opacity: 0.7, roughness: 0.1 }), cx - 0.45, 1.59, cz - 0.15, grp);
   // pastry case
   const pc = new THREE.Group(); pc.position.set(cx + 1.3, 1.1, cz); grp.add(pc);
   box(1.3, 0.05, 0.6, lam('#e8e2d6'), 0, 0.025, 0, pc);
@@ -188,6 +225,18 @@ export function buildInterior(cafe, at) {
   for (let i = 0; i < 9; i++) {
     const m = new THREE.Mesh(i % 3 === 0 ? new THREE.TorusGeometry(0.06, 0.03, 8, 14, Math.PI * 1.3) : new THREE.SphereGeometry(0.055, 12, 8), pastry[i % 4]);
     m.position.set(-0.5 + (i % 5) * 0.25, 0.09, -0.12 + Math.floor(i / 5) * 0.22); if (i % 3 === 0) m.rotation.x = -Math.PI / 2; m.scale.y = 0.75; pc.add(m);
+  }
+  const early = [];
+  if (kind === 'bakery') { // the glass cases every Iyengar bakery is built round: puffs, buns, cakes, biscuits
+    const cg = new THREE.MeshStandardMaterial({ color: '#e9f3f5', transparent: true, opacity: 0.2, roughness: 0.03, depthWrite: false });
+    const goods = [lam('#d9a04f'), lam('#f0d08a'), lam('#a8582a'), lam('#f5e6c8'), lam('#e48aa0')];
+    for (let k = 0; k < 3; k++) {
+      const bx2 = cx - 1.8 + k * 1.8, bz2 = cz + 0.9;
+      box(1.6, 0.8, 0.6, lam('#7A1E12', { roughness: 0.6 }), bx2, 0.4, bz2, grp);
+      const gc = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.5, 0.6), cg); gc.position.set(bx2, 1.05, bz2); grp.add(gc);
+      for (const sy of [0.84, 1.06]) for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(i % 2 ? new THREE.BoxGeometry(0.16, 0.06, 0.12) : new THREE.SphereGeometry(0.07, 10, 6), goods[(i + k + (sy > 1 ? 2 : 0)) % 5]); m.position.set(bx2 - 0.62 + i * 0.25, sy + 0.04, bz2); if (!(i % 2)) m.scale.y = 0.6; grp.add(m); }
+    }
+    early.push([cx - 2.7, cz + 0.55, cx + 0.9, cz + 1.25]);
   }
   // till
   box(0.32, 0.22, 0.04, lam('#111', { roughness: 0.3 }), cx + 2.25, 1.24, cz + 0.12, grp).rotation.x = -0.35;
@@ -204,7 +253,7 @@ export function buildInterior(cafe, at) {
       else { cyl(0.045, 0.035, 0.09, cupM, x, y + 0.07, -D / 2 + 0.17, grp); }
     }
   }
-  const menu = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.46), new THREE.MeshStandardMaterial({ map: chalkMenu(cafe.n), roughness: 0.9 }));
+  const menu = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.46), new THREE.MeshStandardMaterial({ map: kind === 'roaster' ? chalkMenu(cafe.n, look) : printedMenu(cafe.n, look), roughness: 0.9 }));
   menu.position.set(1.6, 2.35, -D / 2 + 0.03); grp.add(menu);
 
   /* pendant lights over the counter and the tables */
@@ -219,8 +268,10 @@ export function buildInterior(cafe, at) {
   }
 
   /* tables, chairs, laptops and cups */
-  const tableM = lam('#9a6f4b', { roughness: 0.5 }), legM = lam('#1e1e1e', { metalness: 0.6, roughness: 0.4 }), seatM = lam('#6b4a33', { roughness: 0.6 });
+  const steelTop = kind === 'darshini' || kind === 'bakery';
+  const tableM = steelTop ? lam('#c9ced2', { metalness: 0.8, roughness: 0.3 }) : lam(kind === 'chai' ? '#8D6E63' : '#9a6f4b', { roughness: 0.5 }), legM = lam('#1e1e1e', { metalness: 0.6, roughness: 0.4 }), seatM = steelTop ? lam(look.stool, { roughness: 0.45 }) : lam('#6b4a33', { roughness: 0.6 });
   const solids = [[cx - cw / 2 - 0.1, cz - 0.45, cx + cw / 2 + 0.1, cz + 0.5], [-W / 2, -D / 2, W / 2 - 0.9, -D / 2 + 0.62]];
+  solids.push(...early);
   const seats = [], laptops = [], tables = [];
   const chair = (x, z, face) => {
     const c = new THREE.Group(); c.position.set(x, 0, z); c.rotation.y = face; grp.add(c);

@@ -1,6 +1,7 @@
 // Street detail that makes a map read as a real Bengaluru road: textured asphalt, raised footpaths
 // with kerbs, lane markings, zebra crossings, working traffic lights, mixed traffic that stops on red,
 // street lamps, real shop signboards, and café fronts with outdoor tables.
+import { cafeKind, CAFE_LOOK } from './cafekind.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { surface, leafMaterial, crownGeometry, trunkGeometry } from './look.js';
@@ -447,16 +448,26 @@ export function buildStreet(MAP, H, grp) {
     const c = document.createElement('canvas'); c.width = 512; c.height = 96;
     const g = c.getContext('2d');
     // the board looks like the kind of place it is: a yellow PG board, a navy hotel fascia, a red phone-shop sign
-    const style = cafe ? ['#3E2723', '#F3D9B1', '☕ '] : SIGN_STYLE[p.k] || [SIGN_COLORS[Math.floor(hash(p.n) * SIGN_COLORS.length)], '#FFFFFF', ''];
+    const look = cafe ? CAFE_LOOK[cafeKind(p.n, p.k)] : null;
+    const style = cafe ? [look.board[0], look.board[1], ''] : SIGN_STYLE[p.k] || [SIGN_COLORS[Math.floor(hash(p.n) * SIGN_COLORS.length)], '#FFFFFF', ''];
     const bg = style[0];
     g.fillStyle = bg; g.fillRect(0, 0, 512, 96);
     g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, 0, 512, 10);
     g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(0, 88, 512, 8);
     g.fillStyle = style[1];
-    let size = 54; g.font = `800 ${size}px system-ui, sans-serif`;
     const label = style[2] + p.n.toUpperCase();
-    while (g.measureText(label).width > 480 && size > 22) { size -= 2; g.font = `800 ${size}px system-ui, sans-serif`; }
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, 256, 52);
+    if (cafe) { // Kannada above, English below, as Bengaluru boards are
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = `700 24px 'Noto Sans Kannada', 'Kannada Sangam MN', 'Tunga', system-ui, sans-serif`; g.fillText(look.kannada, 256, 22);
+      let size = 46; g.font = `900 ${size}px system-ui, sans-serif`;
+      while (g.measureText(label).width > 470 && size > 20) { size -= 2; g.font = `900 ${size}px system-ui, sans-serif`; }
+      g.fillText(label, 256, 62);
+      if (look === CAFE_LOOK.bakery) { g.fillStyle = '#FFF8E1'; for (let x = 8; x < 512; x += 16) { g.beginPath(); g.arc(x, 5, 3, 0, 7); g.arc(x, 91, 3, 0, 7); g.fill(); } } // the bulb border
+    } else {
+      let size = 54; g.font = `800 ${size}px system-ui, sans-serif`;
+      while (g.measureText(label).width > 480 && size > 22) { size -= 2; g.font = `800 ${size}px system-ui, sans-serif`; }
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, 256, 52);
+    }
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
     const w = Math.min(f.len * 0.85, 7.5), hgt = w * 96 / 512;
     const sm = new THREE.MeshStandardMaterial({ map: tex, emissive: new THREE.Color('#ffffff'), emissiveMap: tex, emissiveIntensity: 0.25 }); signMats.push(sm);
@@ -529,6 +540,38 @@ export function buildStreet(MAP, H, grp) {
     g.filter = 'none';
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
   })();
+  // a darshini is open to the street: steel counter, green tiles, a yellow menu board, tube lights
+  const openFront = (() => {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+    g.fillStyle = '#d9ead7'; g.fillRect(0, 0, 512, 256);
+    g.fillStyle = '#7fbf9c'; g.fillRect(0, 120, 512, 136);                       // tiled dado
+    g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 2; for (let x = 0; x < 512; x += 22) { g.beginPath(); g.moveTo(x, 120); g.lineTo(x, 256); g.stroke(); } for (let y = 120; y < 256; y += 22) { g.beginPath(); g.moveTo(0, y); g.lineTo(512, y); g.stroke(); }
+    g.fillStyle = '#F6C324'; g.fillRect(150, 26, 212, 64); g.fillStyle = '#B3261E'; g.font = '900 20px system-ui'; g.textAlign = 'center'; g.fillText('IDLI · VADA · DOSA', 256, 52); g.fillText('FILTER COFFEE ₹25', 256, 78);
+    g.fillStyle = '#ffffff'; for (const x of [40, 400]) g.fillRect(x, 10, 80, 6);    // tube lights
+    const st = g.createLinearGradient(0, 150, 0, 256); st.addColorStop(0, '#eef1f3'); st.addColorStop(1, '#9aa1a6');
+    g.fillStyle = st; g.fillRect(20, 150, 472, 106);                               // steel counter
+    g.fillStyle = '#c4cacf'; for (let x = 60; x < 480; x += 46) { g.beginPath(); g.ellipse(x, 146, 16, 5, 0, 0, 7); g.fill(); g.fillRect(x - 10, 124, 20, 22); } // tumblers and big steel vessels
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  // an Iyengar-style bakery's glass: lit cases of puffs, buns and cakes, shelves of biscuit jars behind
+  const bakeryGlass = (() => {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+    g.fillStyle = '#fbe9c6'; g.fillRect(0, 0, 512, 256);
+    for (const y of [30, 70]) { g.fillStyle = '#a97c50'; g.fillRect(10, y + 26, 492, 5); for (let x = 20; x < 500; x += 34) { g.fillStyle = 'rgba(220,235,240,.9)'; g.fillRect(x, y, 24, 26); g.fillStyle = ['#e0a95a', '#f2d48d', '#c06a3a'][(x + y) % 3]; g.fillRect(x + 3, y + 10, 18, 14); } }
+    for (let k = 0; k < 3; k++) { const x = 16 + k * 166;
+      g.fillStyle = '#7A1E12'; g.fillRect(x, 190, 150, 66);
+      g.fillStyle = 'rgba(235,245,248,.85)'; g.fillRect(x, 120, 150, 70);
+      for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) { g.fillStyle = ['#d99b45', '#f0cf86', '#a3522a', '#f3e2c0', '#e48aa0'][(i + j + k) % 5]; g.beginPath(); g.ellipse(x + 15 + i * 24, 140 + j * 30, 10, 7, 0, 0, 7); g.fill(); }
+    }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  const frontMat = map => { const m = new THREE.MeshStandardMaterial({ map, emissive: new THREE.Color('#ffffff'), emissiveMap: map, emissiveIntensity: 0.35, roughness: 0.6 }); signMats.push(m); return m; };
+  const openFrontM = frontMat(openFront), bakeryFrontM = frontMat(bakeryGlass);
+  // the toran over the door: mango leaves and marigolds on a string
+  const leafGeo = new THREE.PlaneGeometry(0.07, 0.2).translate(0, -0.1, 0), marigoldGeo = new THREE.IcosahedronGeometry(0.045, 0);
+  const toranLeaves = [], toranFlowers = [];
+  const kindMats = {};
+  const matsFor = look => kindMats[look.table + look.stool] ||= { top: look.table === '#C9CED2' ? new THREE.MeshStandardMaterial({ color: look.table, metalness: 0.8, roughness: 0.3 }) : lam(look.table), stool: lam(look.stool) };
   const shopFrontM = new THREE.MeshStandardMaterial({ map: shopGlass, emissive: new THREE.Color('#ffffff'), emissiveMap: shopGlass, emissiveIntensity: 0.35, roughness: 0.08, metalness: 0.2 });
   signMats.push(shopFrontM); // brighter after dark, like the signboards
   const frameM = new THREE.MeshStandardMaterial({ color: '#1f1b18', metalness: 0.5, roughness: 0.45 });
@@ -536,21 +579,27 @@ export function buildStreet(MAP, H, grp) {
     if (!p.w) continue;
     if (!inside(p.p[0], p.p[1], 0)) continue;
     const f = facadeFor(p.p[0], p.p[1]);
-    const spot = { id: p.id, n: p.n, kind: p.k, tags: p.t || {}, x: p.p[0], z: p.p[1], tables: [] };
+    const kind = cafeKind(p.n, p.k), look = CAFE_LOOK[kind];
+    const spot = { id: p.id, n: p.n, kind: p.k, cafeKind: kind, tags: p.t || {}, x: p.p[0], z: p.p[1], tables: [] };
     if (f) {
       spot.x = f.x + f.nx * 1.2; spot.z = f.z + f.nz * 1.2; spot.face = Math.atan2(f.nx, f.nz);
       // glass shopfront on the ground floor, with a dark frame and a door: a café, not a house
       {
         const sw = Math.min(f.len * 0.8, 6), a = Math.atan2(f.nx, f.nz), ox = f.x + f.nx * 0.06, oz = f.z + f.nz * 0.06;
-        const front = new THREE.Mesh(new THREE.PlaneGeometry(sw, 2.55), shopFrontM); front.position.set(ox, 1.42, oz); front.rotation.y = a; grp.add(front);
+        const front = new THREE.Mesh(new THREE.PlaneGeometry(sw, 2.55), kind === 'darshini' ? openFrontM : kind === 'bakery' ? bakeryFrontM : shopFrontM); front.position.set(ox, 1.42, oz); front.rotation.y = a; grp.add(front);
         const bar = (w, h, ux, y) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.1), frameM); b.position.set(ox - f.nz * ux + f.nx * 0.03, y, oz + f.nx * ux + f.nz * 0.03); b.rotation.y = a; b.castShadow = true; grp.add(b); };
         bar(sw + 0.1, 0.1, 0, 2.72); bar(sw + 0.1, 0.16, 0, 0.16);
-        for (const u of [-sw / 2, -sw / 6, sw / 6, sw / 2]) bar(0.07, 2.6, u, 1.42);
-        bar(0.05, 2.4, sw / 6 + 0.9, 1.32); // the door's far edge
+        if (look.glassFront) { for (const u of [-sw / 2, -sw / 6, sw / 6, sw / 2]) bar(0.07, 2.6, u, 1.42); bar(0.05, 2.4, sw / 6 + 0.9, 1.32); } // mullions and the door's edge
+        else for (const u of [-sw / 2, sw / 2]) bar(0.12, 2.6, u, 1.42);           // open front: just the rolled-up shutter's side rails
+        if (look.toran) for (let u = -sw / 2 + 0.06; u <= sw / 2 - 0.06; u += 0.11) {  // the toran, sagging a little
+          const k = (u / (sw / 2)), y = 2.64 - 0.06 * (1 - k * k), px = ox - f.nz * u + f.nx * 0.14, pz = oz + f.nx * u + f.nz * 0.14;
+          (Math.round(u / 0.11) % 3 === 0 ? toranFlowers : toranLeaves).push([px, y, pz, a]);
+        }
       }
       // striped awning over the door
       const aw = document.createElement('canvas'); aw.width = 64; aw.height = 8;
-      const ag = aw.getContext('2d'); for (let x = 0; x < 64; x += 8) { ag.fillStyle = (x / 8) % 2 ? '#F4EDE1' : (hash(p.n) < 0.5 ? '#1E6B52' : '#9C3D2E'); ag.fillRect(x, 0, 8, 8); }
+      const ac = look.awning || [hash(p.n) < 0.5 ? '#1E6B52' : '#9C3D2E', '#F4EDE1'];
+      const ag = aw.getContext('2d'); for (let x = 0; x < 64; x += 8) { ag.fillStyle = (x / 8) % 2 ? ac[1] : ac[0]; ag.fillRect(x, 0, 8, 8); }
       const at = new THREE.CanvasTexture(aw); at.colorSpace = THREE.SRGBColorSpace; at.magFilter = THREE.NearestFilter;
       const aww = Math.min(f.len * 0.8, 6);
       const awn = new THREE.Mesh(new THREE.PlaneGeometry(aww, 1.6), new THREE.MeshStandardMaterial({ map: at, side: THREE.DoubleSide }));
@@ -565,8 +614,7 @@ export function buildStreet(MAP, H, grp) {
           const u = i / (n * 3) * 2 - 1, y = 2.66 - 0.32 * (1 - u * u);
           wire.push(new THREE.Vector3(ex - f.nz * u * half, y, ez + f.nx * u * half));
         }
-        cafeWires.push(wire);
-        for (let i = 0; i <= n; i++) { const w = wire[i * 3]; cafeBulbs.push([w.x, w.y - 0.07, w.z]); }
+        if (kind === 'roaster' || kind === 'chai') { cafeWires.push(wire); for (let i = 0; i <= n; i++) { const w = wire[i * 3]; cafeBulbs.push([w.x, w.y - 0.07, w.z]); } } // darshinis and bakeries go by tube light
         cafeGlow.push({ x: f.x + f.nx * 1.9, z: f.z + f.nz * 1.9, w: aww + 3, d: 4.2, a: Math.atan2(f.nx, f.nz) });
       }
       // tables in front, on the footpath, never in the road
@@ -577,15 +625,27 @@ export function buildStreet(MAP, H, grp) {
         if (inBuilding(x, z)) continue;
         const y = r && r.d < r.road.w / 2 + PATH_W ? KERB : 0;
         const t = new THREE.Group();
-        const top = new THREE.Mesh(tableTop, woodM); top.position.y = 0.76; const leg = new THREE.Mesh(tableLeg, metalM); leg.position.y = 0.37;
+        const km = matsFor(look);
+        const top = new THREE.Mesh(tableTop, km.top); top.position.y = 0.76; const leg = new THREE.Mesh(tableLeg, metalM); leg.position.y = 0.37;
         t.add(top, leg);
-        for (let s = 0; s < 4; s++) { const st = new THREE.Mesh(stoolGeo, stoolM); const a = s * Math.PI / 2 + 0.4; st.position.set(Math.sin(a) * 0.75, 0.23, Math.cos(a) * 0.75); t.add(st); }
+        if (kind === 'darshini' || kind === 'bakery') { // a steel tumbler and davara of filter coffee on each table
+          const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.028, 0.1, 12), kindMats.steel ||= new THREE.MeshStandardMaterial({ color: '#d6dadd', metalness: 0.9, roughness: 0.25 })); cup.position.set(0.1, 0.84, 0.05);
+          const dav = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.05, 0.045, 14), kindMats.steel); dav.position.set(0.1, 0.81, 0.05); t.add(cup, dav);
+        }
+        for (let s = 0; s < 4; s++) { const st = new THREE.Mesh(stoolGeo, km.stool); const a = s * Math.PI / 2 + 0.4; st.position.set(Math.sin(a) * 0.75, 0.23, Math.cos(a) * 0.75); t.add(st); }
         t.position.set(x, y, z); t.traverse(m => { if (m.isMesh) m.castShadow = true; });
         grp.add(t);
         spot.tables.push({ x, z, y });
       }
     }
     cafeSpots.set(p.id, spot);
+  }
+
+  if (toranLeaves.length) {
+    const o = new THREE.Object3D();
+    const im = (geo, mat, list, tilt) => { const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach(([x, y, z, a], i) => { o.position.set(x, y, z); o.rotation.set(tilt * ((i % 2) * 2 - 1), a, 0); o.updateMatrix(); m.setMatrixAt(i, o.matrix); }); grp.add(m); };
+    im(leafGeo, new THREE.MeshStandardMaterial({ color: '#3F8A2E', side: THREE.DoubleSide, roughness: 0.7 }), toranLeaves, 0.12);
+    im(marigoldGeo, new THREE.MeshStandardMaterial({ color: '#FF9800', roughness: 0.8, flatShading: true }), toranFlowers, 0);
   }
 
   /* ---- traffic ---- */
